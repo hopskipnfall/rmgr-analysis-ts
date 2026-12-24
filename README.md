@@ -283,8 +283,7 @@ its `outcome` is `"unresolved"` and `stats` leaves it out.
 
 "Dream Land's ground" means Dream Land, the stages with the same collision and blast zone, and the
 flat stages with the same ground, ledges and blast zone. Verdicts and move names cover the original
-12 fighters (US and Japanese versions). Aerial landings leave out the Japanese Link and Kirby, whose
-aerial timings differ and are not confirmed yet.
+12 fighters (US and Japanese versions).
 
 Edge-guard and recovery counters leave out situations that were hopeless from the start; the event
 list includes them, with `category: "hopeless"`.

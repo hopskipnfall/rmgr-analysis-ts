@@ -7,7 +7,6 @@ import {
 } from "@hopskipnfall/rmgr";
 import { isJigglypuffCharacter } from "./characterSpecials.js";
 import { isHitstunState } from "./edgeGuard.js";
-import { romRegion } from "./matchFormat.js";
 import { isMissedZCancelState, NeutralMoveId } from "./neutralMoves.js";
 import { perReplay } from "./perReplay.js";
 
@@ -132,10 +131,7 @@ const JIGGLYPUFF: LagWindows = {
 };
 const NESS: LagWindows = { nair: [5, 43], fair: [10, 27], bair: [10, 20] };
 
-/**
- * By character id. The Japanese versions of Link and Kirby time their aerials differently and are
- * left out until those timings are checked against real landings.
- */
+/** By character id. The timings are the same in the US and Japanese versions. */
 const LAG_WINDOWS = new Map<number, LagWindows>([
   [0x00, MARIO],
   [0x2a, MARIO], // Japanese
@@ -148,11 +144,13 @@ const LAG_WINDOWS = new Map<number, LagWindows>([
   [0x04, LUIGI],
   [0x2b, LUIGI], // Japanese
   [0x05, LINK],
+  [0x27, LINK], // Japanese
   [0x06, YOSHI],
   [0x31, YOSHI], // Japanese
   [0x07, FALCON],
   [0x28, FALCON], // Japanese
   [0x08, KIRBY],
+  [0x30, KIRBY], // Japanese
   [0x09, PIKACHU],
   [0x32, PIKACHU], // Japanese
   [0x0a, JIGGLYPUFF],
@@ -160,8 +158,6 @@ const LAG_WINDOWS = new Map<number, LagWindows>([
   [0x0b, NESS],
   [0x25, NESS], // Japanese
 ]);
-const CHAR_LINK = 0x05;
-const CHAR_KIRBY = 0x08;
 
 /** Remix's Z-cancel setting: the values under which it is still a timed press. */
 const TIMED_Z_CANCEL_SETTINGS = new Set([
@@ -197,11 +193,7 @@ export function hasTimedZCancel(replay: Replay): boolean {
 }
 
 function lagWindows(replay: Replay, port: PortIndex): LagWindows | undefined {
-  const id = replay.matchSettings?.characterId[port] ?? -1;
-  if (romRegion(replay) === "J" && (id === CHAR_LINK || id === CHAR_KIRBY)) {
-    return undefined;
-  }
-  return LAG_WINDOWS.get(id);
+  return LAG_WINDOWS.get(replay.matchSettings?.characterId[port] ?? -1);
 }
 
 /** Whether the landing-lag timings of this port's fighter are known. */

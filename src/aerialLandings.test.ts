@@ -1,13 +1,11 @@
-import { ActionStateId, GoodName, type Replay } from "@hopskipnfall/rmgr";
+import { ActionStateId, type Replay } from "@hopskipnfall/rmgr";
 import { describe, expect, it } from "vitest";
-import {
-  computeAerialLandings,
-  supportsAerialLandings,
-} from "./aerialLandings.js";
+import { computeAerialLandings } from "./aerialLandings.js";
 
 const PIKACHU = 0x09;
 const JIGGLYPUFF = 0x0a;
 const LINK_JP = 0x27;
+const REMIX_FIGHTER = 0x34;
 const FALL = 0x01a;
 
 interface Step {
@@ -151,24 +149,11 @@ describe("computeAerialLandings", () => {
 
   it("skips fighters and settings it does not know the rules for", () => {
     const steps = [air(Bair, 15), ground(LandingHeavy, 4)];
-    expect(landings(LINK_JP, steps)).toEqual([]);
+    expect(landings(REMIX_FIGHTER, steps)).toEqual([]);
+    expect(landings(LINK_JP, steps)).toHaveLength(1);
     const auto = 3;
     expect(landings(PIKACHU, steps, auto)).toEqual([]);
     const melee = 2;
     expect(landings(PIKACHU, steps, melee)).toHaveLength(1);
-  });
-
-  it("does not take the Japanese game's Link for the US one", () => {
-    const replay = (goodName: string) =>
-      ({
-        header: { goodName },
-        matchSettings: { characterId: [0x05, 0x09, 0, 0] },
-      }) as unknown as Replay;
-    const jp = replay(GoodName.SuperSmashBros_J);
-    expect(supportsAerialLandings(jp, 0)).toBe(false);
-    expect(supportsAerialLandings(jp, 1)).toBe(true);
-    expect(supportsAerialLandings(replay(GoodName.SuperSmashBros_U), 0)).toBe(
-      true,
-    );
   });
 });
