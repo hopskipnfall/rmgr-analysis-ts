@@ -7,16 +7,26 @@ import {
   isLucasCharacter,
 } from "./characterSpecials.js";
 
-export type AttackType =
-  | "tilt"
-  | "smash"
-  | "aerial"
-  | "jab"
-  | "grab"
-  | "dash-attack"
-  | "getup-attack"
-  | "ledge-attack";
-export type AttackDirection = "up" | "down" | "forward" | "back" | "neutral";
+export const AttackType = {
+  Tilt: "tilt",
+  Smash: "smash",
+  Aerial: "aerial",
+  Jab: "jab",
+  Grab: "grab",
+  DashAttack: "dash-attack",
+  GetupAttack: "getup-attack",
+  LedgeAttack: "ledge-attack",
+} as const;
+export type AttackType = (typeof AttackType)[keyof typeof AttackType];
+export const AttackDirection = {
+  Up: "up",
+  Down: "down",
+  Forward: "forward",
+  Back: "back",
+  Neutral: "neutral",
+} as const;
+export type AttackDirection =
+  (typeof AttackDirection)[keyof typeof AttackDirection];
 
 export interface AttackInfo {
   type: AttackType;
@@ -33,15 +43,23 @@ export function getAttackInfo(
     actionStateId === ActionStateId.DownAttackD ||
     actionStateId === ActionStateId.DownAttackU
   ) {
-    return { type: "getup-attack", direction: "neutral" };
+    return { type: AttackType.GetupAttack, direction: AttackDirection.Neutral };
   }
 
   // Ledge Attacks (CliffAttackQuick/Slow are climbing up from ledge; CliffAttackQuick2/Slow2 are active attack strikes)
   if (actionStateId === ActionStateId.CliffAttackQuick2) {
-    return { type: "ledge-attack", direction: "forward", subType: "quick" };
+    return {
+      type: AttackType.LedgeAttack,
+      direction: AttackDirection.Forward,
+      subType: "quick",
+    };
   }
   if (actionStateId === ActionStateId.CliffAttackSlow2) {
-    return { type: "ledge-attack", direction: "forward", subType: "slow" };
+    return {
+      type: AttackType.LedgeAttack,
+      direction: AttackDirection.Forward,
+      subType: "slow",
+    };
   }
 
   // Jabs
@@ -49,12 +67,12 @@ export function getAttackInfo(
     actionStateId === ActionStateId.Jab1 ||
     actionStateId === ActionStateId.Jab2
   ) {
-    return { type: "jab", direction: "forward" };
+    return { type: AttackType.Jab, direction: AttackDirection.Forward };
   }
 
   // Dash Attack
   if (actionStateId === ActionStateId.DashAttack) {
-    return { type: "dash-attack", direction: "forward" };
+    return { type: AttackType.DashAttack, direction: AttackDirection.Forward };
   }
 
   // Grabs (Grab / GrabPull / GrabWait)
@@ -70,52 +88,52 @@ export function getAttackInfo(
           isLucasCharacter(characterId))
       ))
   ) {
-    return { type: "grab", direction: "forward" };
+    return { type: AttackType.Grab, direction: AttackDirection.Forward };
   }
 
   // Grounded Tilts
   if (actionStateId === ActionStateId.UTilt) {
-    return { type: "tilt", direction: "up" };
+    return { type: AttackType.Tilt, direction: AttackDirection.Up };
   }
   if (actionStateId === ActionStateId.DTilt) {
-    return { type: "tilt", direction: "down" };
+    return { type: AttackType.Tilt, direction: AttackDirection.Down };
   }
   if (
     actionStateId >= ActionStateId.FTilt1 &&
     actionStateId <= ActionStateId.FTilt5
   ) {
-    return { type: "tilt", direction: "forward" };
+    return { type: AttackType.Tilt, direction: AttackDirection.Forward };
   }
 
   // Grounded Smashes
   if (actionStateId === ActionStateId.USmash) {
-    return { type: "smash", direction: "up" };
+    return { type: AttackType.Smash, direction: AttackDirection.Up };
   }
   if (actionStateId === ActionStateId.DSmash) {
-    return { type: "smash", direction: "down" };
+    return { type: AttackType.Smash, direction: AttackDirection.Down };
   }
   if (
     actionStateId >= ActionStateId.FSmash1 &&
     actionStateId <= ActionStateId.FSmash5
   ) {
-    return { type: "smash", direction: "forward" };
+    return { type: AttackType.Smash, direction: AttackDirection.Forward };
   }
 
   // Aerial Attacks
   if (actionStateId === ActionStateId.Nair) {
-    return { type: "aerial", direction: "neutral" };
+    return { type: AttackType.Aerial, direction: AttackDirection.Neutral };
   }
   if (actionStateId === ActionStateId.Fair) {
-    return { type: "aerial", direction: "forward" };
+    return { type: AttackType.Aerial, direction: AttackDirection.Forward };
   }
   if (actionStateId === ActionStateId.Bair) {
-    return { type: "aerial", direction: "back" };
+    return { type: AttackType.Aerial, direction: AttackDirection.Back };
   }
   if (actionStateId === ActionStateId.Uair) {
-    return { type: "aerial", direction: "up" };
+    return { type: AttackType.Aerial, direction: AttackDirection.Up };
   }
   if (actionStateId === ActionStateId.Dair) {
-    return { type: "aerial", direction: "down" };
+    return { type: AttackType.Aerial, direction: AttackDirection.Down };
   }
 
   return null;
@@ -130,17 +148,17 @@ export function canAngleAttack(
   characterId: number,
   attack: AttackInfo,
 ): boolean {
-  if (attack.direction !== "forward") {
+  if (attack.direction !== AttackDirection.Forward) {
     return false;
   }
-  if (attack.type === "tilt") {
+  if (attack.type === AttackType.Tilt) {
     return (
       isFoxCharacter(characterId) ||
       isFalconCharacter(characterId) ||
       isSamusCharacter(characterId)
     );
   }
-  if (attack.type === "smash") {
+  if (attack.type === AttackType.Smash) {
     return isFalconCharacter(characterId) || isSamusCharacter(characterId);
   }
   return false;

@@ -48,41 +48,43 @@ const DOUBLE_DEATH_FRAMES = 300;
 export const DESYNC_MIN_FRAMES = 1800;
 
 /** Signals that count toward the verdict (`drifting_apart` is display-only). */
-export type DesyncSignal =
-  | "low_damage_death"
-  | "away_moves"
-  | "bad_grabs"
-  | "many_deaths"
-  | "low_death_share"
-  | "unprovoked_death"
-  | "early_redeath"
-  | "double_death"
-  | "drifting_apart"
-  | "long_quiet_end";
+export const DesyncSignal = {
+  LowDamageDeath: "low_damage_death",
+  AwayMoves: "away_moves",
+  BadGrabs: "bad_grabs",
+  ManyDeaths: "many_deaths",
+  LowDeathShare: "low_death_share",
+  UnprovokedDeath: "unprovoked_death",
+  EarlyRedeath: "early_redeath",
+  DoubleDeath: "double_death",
+  DriftingApart: "drifting_apart",
+  LongQuietEnd: "long_quiet_end",
+} as const;
+export type DesyncSignal = (typeof DesyncSignal)[keyof typeof DesyncSignal];
 
 const SIGNAL_ORDER: readonly DesyncSignal[] = [
-  "low_damage_death",
-  "away_moves",
-  "bad_grabs",
-  "many_deaths",
-  "low_death_share",
-  "unprovoked_death",
-  "early_redeath",
-  "double_death",
-  "drifting_apart",
-  "long_quiet_end",
+  DesyncSignal.LowDamageDeath,
+  DesyncSignal.AwayMoves,
+  DesyncSignal.BadGrabs,
+  DesyncSignal.ManyDeaths,
+  DesyncSignal.LowDeathShare,
+  DesyncSignal.UnprovokedDeath,
+  DesyncSignal.EarlyRedeath,
+  DesyncSignal.DoubleDeath,
+  DesyncSignal.DriftingApart,
+  DesyncSignal.LongQuietEnd,
 ];
 
 const IN_VERDICT: ReadonlySet<DesyncSignal> = new Set([
-  "low_damage_death",
-  "away_moves",
-  "bad_grabs",
-  "many_deaths",
-  "low_death_share",
-  "unprovoked_death",
-  "early_redeath",
-  "double_death",
-  "long_quiet_end",
+  DesyncSignal.LowDamageDeath,
+  DesyncSignal.AwayMoves,
+  DesyncSignal.BadGrabs,
+  DesyncSignal.ManyDeaths,
+  DesyncSignal.LowDeathShare,
+  DesyncSignal.UnprovokedDeath,
+  DesyncSignal.EarlyRedeath,
+  DesyncSignal.DoubleDeath,
+  DesyncSignal.LongQuietEnd,
 ]);
 
 /** Per-match events the heuristic works on (the Python `EVENTS.json` shape). */
@@ -160,21 +162,22 @@ function spanSignals(
   const ins = (f: number) => a <= f && f < b;
   const fire: DesyncSignal[] = [];
   const d = m.deaths.filter((x) => ins(x.f));
-  if (d.some((x) => x.pct < LOW_DEATH_PCT)) fire.push("low_damage_death");
+  if (d.some((x) => x.pct < LOW_DEATH_PCT))
+    fire.push(DesyncSignal.LowDamageDeath);
   const mv = m.moves.filter((x) => ins(x.f) && x.dist >= 300);
   if (mv.length >= 3 && mv.filter((x) => !x.facing).length * 2 >= mv.length) {
-    fire.push("away_moves");
+    fire.push(DesyncSignal.AwayMoves);
   }
   const g = m.grabs.filter((x) => ins(x.f));
   if (g.length >= 5 && g.every((x) => x.dist > 1200 || !x.facing)) {
-    fire.push("bad_grabs");
+    fire.push(DesyncSignal.BadGrabs);
   }
-  if (d.length >= 3) fire.push("many_deaths");
-  if (drift.some(ins)) fire.push("drifting_apart");
+  if (d.length >= 3) fire.push(DesyncSignal.ManyDeaths);
+  if (drift.some(ins)) fire.push(DesyncSignal.DriftingApart);
   const low = d.filter((x) => x.pct < LOW_DEATH_PCT);
   // Nobody could have caused this death: the opponent was dead, reviving or entering.
   if (d.some((x) => x.opp !== null && x.opp <= 9))
-    fire.push("unprovoked_death");
+    fire.push(DesyncSignal.UnprovokedDeath);
   if (
     low.some((x) =>
       m.spawns.some(
@@ -182,7 +185,7 @@ function spanSignals(
       ),
     )
   ) {
-    fire.push("early_redeath");
+    fire.push(DesyncSignal.EarlyRedeath);
   }
   const ds = [...d].sort((x, y) => x.f - y.f);
   for (let i = 0; i + 1 < ds.length; i++) {
@@ -193,7 +196,7 @@ function spanSignals(
       y.f - x.f <= DOUBLE_DEATH_FRAMES &&
       !hitFrames.some((h) => x.f < h && h < y.f)
     ) {
-      fire.push("double_death");
+      fire.push(DesyncSignal.DoubleDeath);
       break;
     }
   }
@@ -244,7 +247,7 @@ export function analyseDesync(m: DesyncEvents): DesyncAnalysis {
     m.deaths.length >= SHARE_MIN_DEATHS &&
     lows.length >= SHARE_LOW * m.deaths.length
   ) {
-    sigs.add("low_death_share");
+    sigs.add(DesyncSignal.LowDeathShare);
     if (first === null) first = lows[0]!.f;
   }
   if (n - rs >= LONG_QUIET_FRAMES) {
@@ -252,7 +255,7 @@ export function analyseDesync(m: DesyncEvents): DesyncAnalysis {
       m.deaths.some((x) => x.f >= rs && x.pct < LONG_PATTERN_PCT) ||
       drift.some((f) => f >= rs)
     ) {
-      sigs.add("long_quiet_end");
+      sigs.add(DesyncSignal.LongQuietEnd);
     }
   }
   const signals = SIGNAL_ORDER.filter((s) => sigs.has(s) && IN_VERDICT.has(s));

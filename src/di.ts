@@ -9,6 +9,7 @@ import {
   type PortIndex,
   type Replay,
 } from "@hopskipnfall/rmgr";
+import { AnalysisInputStatus } from "./controllerInput.js";
 
 /** Deadzone threshold for stick centered box. */
 export const DI_DEADZONE_STICK = 30;
@@ -30,27 +31,33 @@ export interface HitlagOptions {
   targetState?: "standing" | "airborne" | "crouching" | "laying";
 }
 
+export const DICardinalDirection = {
+  Neutral: "neutral",
+  Up: "up",
+  Down: "down",
+  Left: "left",
+  Right: "right",
+  UpLeft: "up-left",
+  UpRight: "up-right",
+  DownLeft: "down-left",
+  DownRight: "down-right",
+} as const;
 export type DICardinalDirection =
-  | "neutral"
-  | "up"
-  | "down"
-  | "left"
-  | "right"
-  | "up-left"
-  | "up-right"
-  | "down-left"
-  | "down-right";
+  (typeof DICardinalDirection)[keyof typeof DICardinalDirection];
 
+export const DIRelativeDirection = {
+  Neutral: "neutral",
+  Away: "away",
+  In: "in",
+  Up: "up",
+  Down: "down",
+  UpAway: "up-away",
+  UpIn: "up-in",
+  DownAway: "down-away",
+  DownIn: "down-in",
+} as const;
 export type DIRelativeDirection =
-  | "neutral"
-  | "away"
-  | "in"
-  | "up"
-  | "down"
-  | "up-away"
-  | "up-in"
-  | "down-away"
-  | "down-in";
+  (typeof DIRelativeDirection)[keyof typeof DIRelativeDirection];
 
 export interface DISingleStickInput {
   frameIndex: number;
@@ -224,19 +231,19 @@ export function classifyDICardinal(
   dy: number,
   minDist = 8,
 ): DICardinalDirection {
-  if (Math.hypot(dx, dy) < minDist) return "neutral";
+  if (Math.hypot(dx, dy) < minDist) return DICardinalDirection.Neutral;
 
   const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
   const normDeg = (deg + 360) % 360;
 
-  if (normDeg >= 337.5 || normDeg < 22.5) return "right";
-  if (normDeg >= 22.5 && normDeg < 67.5) return "up-right";
-  if (normDeg >= 67.5 && normDeg < 112.5) return "up";
-  if (normDeg >= 112.5 && normDeg < 157.5) return "up-left";
-  if (normDeg >= 157.5 && normDeg < 202.5) return "left";
-  if (normDeg >= 202.5 && normDeg < 247.5) return "down-left";
-  if (normDeg >= 247.5 && normDeg < 292.5) return "down";
-  return "down-right";
+  if (normDeg >= 337.5 || normDeg < 22.5) return DICardinalDirection.Right;
+  if (normDeg >= 22.5 && normDeg < 67.5) return DICardinalDirection.UpRight;
+  if (normDeg >= 67.5 && normDeg < 112.5) return DICardinalDirection.Up;
+  if (normDeg >= 112.5 && normDeg < 157.5) return DICardinalDirection.UpLeft;
+  if (normDeg >= 157.5 && normDeg < 202.5) return DICardinalDirection.Left;
+  if (normDeg >= 202.5 && normDeg < 247.5) return DICardinalDirection.DownLeft;
+  if (normDeg >= 247.5 && normDeg < 292.5) return DICardinalDirection.Down;
+  return DICardinalDirection.DownRight;
 }
 
 /**
@@ -249,12 +256,12 @@ export function classifyDIRelative(
   attackerX: number | null,
   minDist = 8,
 ): DIRelativeDirection {
-  if (Math.hypot(dx, dy) < minDist) return "neutral";
+  if (Math.hypot(dx, dy) < minDist) return DIRelativeDirection.Neutral;
   if (attackerX === null) {
     const card = classifyDICardinal(dx, dy, minDist);
-    if (card === "up") return "up";
-    if (card === "down") return "down";
-    return "neutral";
+    if (card === DICardinalDirection.Up) return DIRelativeDirection.Up;
+    if (card === DICardinalDirection.Down) return DIRelativeDirection.Down;
+    return DIRelativeDirection.Neutral;
   }
 
   const attackerIsOnRight = attackerX > victimX;
@@ -268,16 +275,16 @@ export function classifyDIRelative(
   const movedIn =
     (attackerIsOnRight && movedRight) || (!attackerIsOnRight && movedLeft);
 
-  if (movedUp && movedAway) return "up-away";
-  if (movedUp && movedIn) return "up-in";
-  if (movedDown && movedAway) return "down-away";
-  if (movedDown && movedIn) return "down-in";
-  if (movedUp) return "up";
-  if (movedDown) return "down";
-  if (movedAway) return "away";
-  if (movedIn) return "in";
+  if (movedUp && movedAway) return DIRelativeDirection.UpAway;
+  if (movedUp && movedIn) return DIRelativeDirection.UpIn;
+  if (movedDown && movedAway) return DIRelativeDirection.DownAway;
+  if (movedDown && movedIn) return DIRelativeDirection.DownIn;
+  if (movedUp) return DIRelativeDirection.Up;
+  if (movedDown) return DIRelativeDirection.Down;
+  if (movedAway) return DIRelativeDirection.Away;
+  if (movedIn) return DIRelativeDirection.In;
 
-  return "neutral";
+  return DIRelativeDirection.Neutral;
 }
 
 function isCaptureOrThrowState(actionStateId: number): boolean {
@@ -365,9 +372,9 @@ export function calculateHitDI(
   // DI is what the game applied, so use the game-applied input whatever the display toggle says.
   const startInput = analysisInput(replay, startFrame.ports[victimPort]?.input);
   const inputUnavailable =
-    startInput.status === "cpu"
+    startInput.status === AnalysisInputStatus.Cpu
       ? "cpu"
-      : startInput.status === "unavailable"
+      : startInput.status === AnalysisInputStatus.Unavailable
         ? "dpad"
         : null;
   const prevInput = analysisInput(replay, prevFrame.ports[victimPort]?.input);

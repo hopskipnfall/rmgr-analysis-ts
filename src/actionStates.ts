@@ -68,21 +68,29 @@ export function isDeadState(actionStateId: number): boolean {
   return rmgrIsDeadState(actionStateId);
 }
 
-export type DeathDirection = "bottom" | "left" | "right" | "top" | "screen";
+export const DeathDirection = {
+  Bottom: "bottom",
+  Left: "left",
+  Right: "right",
+  Top: "top",
+  Screen: "screen",
+} as const;
+export type DeathDirection =
+  (typeof DeathDirection)[keyof typeof DeathDirection];
 
 export function getDeathDirection(
   actionStateId: number,
   positionX: number,
 ): DeathDirection | null {
-  if (actionStateId === ActionStateId.DeadD) return "bottom";
+  if (actionStateId === ActionStateId.DeadD) return DeathDirection.Bottom;
   if (actionStateId === ActionStateId.DeadS)
-    return positionX > 0 ? "right" : "left";
-  if (actionStateId === ActionStateId.DeadU) return "top";
+    return positionX > 0 ? DeathDirection.Right : DeathDirection.Left;
+  if (actionStateId === ActionStateId.DeadU) return DeathDirection.Top;
   if (
     actionStateId === ActionStateId.ScreenKO ||
     actionStateId === ActionStateId.ScreenKOWait
   ) {
-    return "screen";
+    return DeathDirection.Screen;
   }
   return null;
 }

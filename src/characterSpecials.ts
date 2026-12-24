@@ -99,15 +99,18 @@ export function isFoxCharacter(characterId: number): boolean {
   );
 }
 
+export const FoxSpecialType = {
+  FirefoxCharge: "firefox_charge",
+  FirefoxFly: "firefox_fly",
+  FirefoxEnd: "firefox_end",
+  ShineStart: "shine_start",
+  ShineLoop: "shine_loop",
+  ShineHit: "shine_hit",
+  ShineEnd: "shine_end",
+  BlasterGun: "blaster_gun",
+} as const;
 export type FoxSpecialType =
-  | "firefox_charge"
-  | "firefox_fly"
-  | "firefox_end"
-  | "shine_start"
-  | "shine_loop"
-  | "shine_hit"
-  | "shine_end"
-  | "blaster_gun";
+  (typeof FoxSpecialType)[keyof typeof FoxSpecialType];
 
 export function getFoxSpecialType(
   characterId: number,
@@ -118,31 +121,31 @@ export function getFoxSpecialType(
   // Neutral-B: Blaster gun stance (SpecialN 0x0e1, SpecialAirN 0x0e2).
   // The flying laser bolt itself is drawn via WPKind.Blaster.
   if (actionStateId === 0x0e1 || actionStateId === 0x0e2) {
-    return "blaster_gun";
+    return FoxSpecialType.BlasterGun;
   }
 
   // Up-B Fire Fox Charge / Hold: SpecialHiStart..SpecialAirHiHold (0x0e3-0x0e6)
   if (actionStateId >= 0x0e3 && actionStateId <= 0x0e6) {
-    return "firefox_charge";
+    return FoxSpecialType.FirefoxCharge;
   }
   // Up-B Fire Fox Flight: SpecialHi (0x0e7), SpecialAirHi (0x0e8)
   if (actionStateId === 0x0e7 || actionStateId === 0x0e8) {
-    return "firefox_fly";
+    return FoxSpecialType.FirefoxFly;
   }
   // Up-B Fire Fox End / Bound: SpecialHiEnd (0x0e9), SpecialAirHiEnd (0x0ea), SpecialAirHiBound (0x0eb)
   if (actionStateId >= 0x0e9 && actionStateId <= 0x0eb) {
-    return "firefox_end";
+    return FoxSpecialType.FirefoxEnd;
   }
 
   // Down-B Reflector / Shine: ground (0x0ec-0x0f0) and air (0x0f1-0x0f5)
   if (actionStateId === 0x0ec || actionStateId === 0x0f1) {
-    return "shine_start";
+    return FoxSpecialType.ShineStart;
   }
   if (actionStateId === 0x0ed || actionStateId === 0x0f2) {
-    return "shine_hit";
+    return FoxSpecialType.ShineHit;
   }
   if (actionStateId === 0x0ee || actionStateId === 0x0f3) {
-    return "shine_end";
+    return FoxSpecialType.ShineEnd;
   }
   if (
     actionStateId === 0x0ef ||
@@ -150,7 +153,7 @@ export function getFoxSpecialType(
     actionStateId === 0x0f4 ||
     actionStateId === 0x0f5
   ) {
-    return "shine_loop";
+    return FoxSpecialType.ShineLoop;
   }
 
   return null;
@@ -225,14 +228,17 @@ export function isFalconCharacter(characterId: number): boolean {
   return rmgrIsCaptainFalconCharacter(characterId);
 }
 
+export const FalconSpecialType = {
+  Punch: "punch",
+  DiveReach: "dive_reach",
+  DiveCatch: "dive_catch",
+  DiveExplosion: "dive_explosion",
+  Kick: "kick",
+  KickAir: "kick_air",
+  KickEnd: "kick_end",
+} as const;
 export type FalconSpecialType =
-  | "punch"
-  | "dive_reach"
-  | "dive_catch"
-  | "dive_explosion"
-  | "kick"
-  | "kick_air"
-  | "kick_end";
+  (typeof FalconSpecialType)[keyof typeof FalconSpecialType];
 
 export function getFalconSpecialType(
   characterId: number,
@@ -241,27 +247,27 @@ export function getFalconSpecialType(
   if (!isFalconCharacter(characterId)) return null;
   // Neutral-B: Falcon Punch (SpecialN 0x0e4, SpecialAirN 0x0e5)
   if (actionStateId === 0x0e4 || actionStateId === 0x0e5) {
-    return "punch";
+    return FalconSpecialType.Punch;
   }
   // Down-B: Falcon Kick (SpecialLw 0x0e6, SpecialLwAir 0x0e7, SpecialLwLanding 0x0e8, SpecialAirLw 0x0e9, SpecialLwBound 0x0ea)
   if (actionStateId === 0x0e6 || actionStateId === 0x0e7) {
-    return "kick";
+    return FalconSpecialType.Kick;
   }
   if (actionStateId === 0x0e8 || actionStateId === 0x0ea) {
-    return "kick_end";
+    return FalconSpecialType.KickEnd;
   }
   if (actionStateId === 0x0e9) {
-    return "kick_air";
+    return FalconSpecialType.KickAir;
   }
   // Up-B: Falcon Dive (SpecialHi 0x0eb, SpecialHiCatch 0x0ec, SpecialHiThrow 0x0ed, SpecialAirHi 0x0ee)
   if (actionStateId === 0x0eb || actionStateId === 0x0ee) {
-    return "dive_reach";
+    return FalconSpecialType.DiveReach;
   }
   if (actionStateId === 0x0ec) {
-    return "dive_catch";
+    return FalconSpecialType.DiveCatch;
   }
   if (actionStateId === 0x0ed) {
-    return "dive_explosion";
+    return FalconSpecialType.DiveExplosion;
   }
   return null;
 }
@@ -270,7 +276,12 @@ export function isPikachuCharacter(characterId: number): boolean {
   return rmgrIsPikachuCharacter(characterId);
 }
 
-export type PikachuSpecialType = "quick_attack" | "quick_attack_zip";
+export const PikachuSpecialType = {
+  QuickAttack: "quick_attack",
+  QuickAttackZip: "quick_attack_zip",
+} as const;
+export type PikachuSpecialType =
+  (typeof PikachuSpecialType)[keyof typeof PikachuSpecialType];
 
 export function getPikachuSpecialType(
   characterId: number,
@@ -289,7 +300,7 @@ export function getPikachuSpecialType(
   }
   // Up-B Quick Attack zip/flight states: SpecialHi (0x0e9), SpecialAirHi (0x0ec)
   if (actionStateId === 0x0e9 || actionStateId === 0x0ec) {
-    return "quick_attack_zip";
+    return PikachuSpecialType.QuickAttackZip;
   }
   // Up-B Quick Attack startup/end states: SpecialHiStart (0x0e8), SpecialHiEnd (0x0ea),
   // SpecialAirHiStart (0x0eb), SpecialAirHiEnd (0x0ed)
@@ -299,17 +310,20 @@ export function getPikachuSpecialType(
     actionStateId === 0x0eb ||
     actionStateId === 0x0ed
   ) {
-    return "quick_attack";
+    return PikachuSpecialType.QuickAttack;
   }
   return null;
 }
 
+export const YoshiSpecialType = {
+  EggLayTongue: "egg_lay_tongue",
+  EggThrow: "egg_throw",
+  YoshiBombStart: "yoshi_bomb_start",
+  YoshiBombPlummet: "yoshi_bomb_plummet",
+  YoshiBombLand: "yoshi_bomb_land",
+} as const;
 export type YoshiSpecialType =
-  | "egg_lay_tongue"
-  | "egg_throw"
-  | "yoshi_bomb_start"
-  | "yoshi_bomb_plummet"
-  | "yoshi_bomb_land";
+  (typeof YoshiSpecialType)[keyof typeof YoshiSpecialType];
 
 export function getYoshiSpecialType(
   characterId: number,
@@ -318,27 +332,32 @@ export function getYoshiSpecialType(
   if (!isYoshiCharacter(characterId)) return null;
   // Up-B: Egg Throw (SpecialHi 0x0de, SpecialAirHi 0x0df)
   if (actionStateId === 0x0de || actionStateId === 0x0df) {
-    return "egg_throw";
+    return YoshiSpecialType.EggThrow;
   }
   // Down-B: Yoshi Bomb (SpecialLwStart 0x0e0, SpecialLwLanding 0x0e1, SpecialAirLwStart 0x0e2, SpecialAirLwLoop 0x0e3)
   if (actionStateId === 0x0e0) {
-    return "yoshi_bomb_start";
+    return YoshiSpecialType.YoshiBombStart;
   }
   if (actionStateId === 0x0e1) {
-    return "yoshi_bomb_land";
+    return YoshiSpecialType.YoshiBombLand;
   }
   if (actionStateId === 0x0e2 || actionStateId === 0x0e3) {
-    return "yoshi_bomb_plummet";
+    return YoshiSpecialType.YoshiBombPlummet;
   }
   // Neutral-B: Egg Lay (SpecialN..SpecialAirNRelease, 0x0e4..0x0e9)
   if (actionStateId >= 0x0e4 && actionStateId <= 0x0e9) {
-    return "egg_lay_tongue";
+    return YoshiSpecialType.EggLayTongue;
   }
   return null;
 }
 
-export type DKSpecialType =
-  "spinning_kong" | "hand_slap" | "giant_punch_windup" | "giant_punch";
+export const DKSpecialType = {
+  SpinningKong: "spinning_kong",
+  HandSlap: "hand_slap",
+  GiantPunchWindup: "giant_punch_windup",
+  GiantPunch: "giant_punch",
+} as const;
+export type DKSpecialType = (typeof DKSpecialType)[keyof typeof DKSpecialType];
 
 export function getDKSpecialType(
   characterId: number,
@@ -347,25 +366,30 @@ export function getDKSpecialType(
   if (!isDonkeyKongCharacter(characterId)) return null;
   // Neutral-B: Giant Punch windup (SpecialNStart 0x0de, SpecialAirNStart 0x0df, SpecialNLoop 0x0e0, SpecialAirNLoop 0x0e1)
   if (actionStateId >= 0x0de && actionStateId <= 0x0e1) {
-    return "giant_punch_windup";
+    return DKSpecialType.GiantPunchWindup;
   }
   // Neutral-B: Giant Punch release (SpecialNEnd 0x0e2, SpecialAirNEnd 0x0e3, SpecialNFull 0x0e4, SpecialAirNFull 0x0e5)
   if (actionStateId >= 0x0e2 && actionStateId <= 0x0e5) {
-    return "giant_punch";
+    return DKSpecialType.GiantPunch;
   }
   // Up-B: Spinning Kong (SpecialHi 0x0e6, SpecialAirHi 0x0e7)
   if (actionStateId === 0x0e6 || actionStateId === 0x0e7) {
-    return "spinning_kong";
+    return DKSpecialType.SpinningKong;
   }
   // Down-B: Hand Slap (SpecialLwStart 0x0e8, SpecialLwLoop 0x0e9, SpecialLwEnd 0x0ea)
   if (actionStateId >= 0x0e8 && actionStateId <= 0x0ea) {
-    return "hand_slap";
+    return DKSpecialType.HandSlap;
   }
   return null;
 }
 
+export const NessSpecialType = {
+  PkThunderCharge: "pk_thunder_charge",
+  PkThunderRocket: "pk_thunder_rocket",
+  PsiMagnet: "psi_magnet",
+} as const;
 export type NessSpecialType =
-  "pk_thunder_charge" | "pk_thunder_rocket" | "psi_magnet";
+  (typeof NessSpecialType)[keyof typeof NessSpecialType];
 
 export function getNessSpecialType(
   characterId: number,
@@ -379,7 +403,7 @@ export function getNessSpecialType(
   }
   // Up-B: PK Thunder rocket / jibaku (SpecialHiJibaku 0x0e7, SpecialAirHiJibaku 0x0ec)
   if (actionStateId === 0x0e7 || actionStateId === 0x0ec) {
-    return "pk_thunder_rocket";
+    return NessSpecialType.PkThunderRocket;
   }
   // Up-B: PK Thunder charge / guide (SpecialHiStart 0x0e4, SpecialHiHold 0x0e5,
   // SpecialAirHiStart 0x0e8, SpecialAirHiHold 0x0e9)
@@ -389,16 +413,21 @@ export function getNessSpecialType(
     actionStateId === 0x0e8 ||
     actionStateId === 0x0e9
   ) {
-    return "pk_thunder_charge";
+    return NessSpecialType.PkThunderCharge;
   }
   // Down-B: PSI Magnet (SpecialLwStart..SpecialAirLwEnd, 0x0ed..0x0f4)
   if (actionStateId >= 0x0ed && actionStateId <= 0x0f4) {
-    return "psi_magnet";
+    return NessSpecialType.PsiMagnet;
   }
   return null;
 }
 
-export type MarioSpecialType = "super_jump_punch" | "tornado";
+export const MarioSpecialType = {
+  SuperJumpPunch: "super_jump_punch",
+  Tornado: "tornado",
+} as const;
+export type MarioSpecialType =
+  (typeof MarioSpecialType)[keyof typeof MarioSpecialType];
 
 export function getMarioSpecialType(
   characterId: number,
@@ -414,17 +443,23 @@ export function getMarioSpecialType(
   }
   // Up-B: Super Jump Punch (SpecialHi 0x0e1, SpecialAirHi 0x0e2)
   if (actionStateId === 0x0e1 || actionStateId === 0x0e2) {
-    return "super_jump_punch";
+    return MarioSpecialType.SuperJumpPunch;
   }
   // Down-B: Mario Tornado / Luigi Cyclone (SpecialLw 0x0e3, SpecialAirLw 0x0e4)
   if (actionStateId === 0x0e3 || actionStateId === 0x0e4) {
-    return "tornado";
+    return MarioSpecialType.Tornado;
   }
   return null;
 }
 
+export const SamusSpecialType = {
+  ChargeShotStartup: "charge_shot_startup",
+  ChargeShot: "charge_shot",
+  ChargeShotFire: "charge_shot_fire",
+  ScrewAttack: "screw_attack",
+} as const;
 export type SamusSpecialType =
-  "charge_shot_startup" | "charge_shot" | "charge_shot_fire" | "screw_attack";
+  (typeof SamusSpecialType)[keyof typeof SamusSpecialType];
 
 export function getSamusSpecialType(
   characterId: number,
@@ -433,19 +468,19 @@ export function getSamusSpecialType(
   if (!isSamusCharacter(characterId)) return null;
   // Neutral-B: Charge Shot startup (SpecialNStart 0x0de, SpecialAirNStart 0x0e1)
   if (actionStateId === 0x0de || actionStateId === 0x0e1) {
-    return "charge_shot_startup";
+    return SamusSpecialType.ChargeShotStartup;
   }
   // Neutral-B: Charge Shot charging loop (SpecialNLoop 0x0df)
   if (actionStateId === 0x0df) {
-    return "charge_shot";
+    return SamusSpecialType.ChargeShot;
   }
   // Neutral-B: Charge Shot fire (SpecialNEnd 0x0e0, SpecialAirNEnd 0x0e2)
   if (actionStateId === 0x0e0 || actionStateId === 0x0e2) {
-    return "charge_shot_fire";
+    return SamusSpecialType.ChargeShotFire;
   }
   // Up-B: Screw Attack (SpecialHi 0x0e3, SpecialAirHi 0x0e4)
   if (actionStateId === 0x0e3 || actionStateId === 0x0e4) {
-    return "screw_attack";
+    return SamusSpecialType.ScrewAttack;
   }
   // Down-B: Bomb (SpecialLw 0x0e5, SpecialAirLw 0x0e6) - rendered via
   // recorded Weapon object (WPKind.SamusBomb).
@@ -455,7 +490,12 @@ export function getSamusSpecialType(
   return null;
 }
 
-export type LinkSpecialType = "spin_attack" | "bomb";
+export const LinkSpecialType = {
+  SpinAttack: "spin_attack",
+  Bomb: "bomb",
+} as const;
+export type LinkSpecialType =
+  (typeof LinkSpecialType)[keyof typeof LinkSpecialType];
 
 export function getLinkSpecialType(
   characterId: number,
@@ -464,7 +504,7 @@ export function getLinkSpecialType(
   if (!isLinkCharacter(characterId)) return null;
   // Up-B: Spin Attack (SpecialHi 0x0e2, SpecialHiEnd 0x0e3, SpecialAirHi 0x0e4)
   if (actionStateId >= 0x0e2 && actionStateId <= 0x0e4) {
-    return "spin_attack";
+    return LinkSpecialType.SpinAttack;
   }
   // Neutral-B: Boomerang (SpecialN..SpecialAirNEmpty, 0x0e5..0x0ea) - rendered via
   // recorded Weapon object (WPKind.Boomerang).
@@ -477,12 +517,18 @@ export function getLinkSpecialType(
     actionStateId === 0x0ec ||
     actionStateId === 0x074
   ) {
-    return "bomb";
+    return LinkSpecialType.Bomb;
   }
   return null;
 }
 
-export type KirbySpecialType = "inhale" | "final_cutter" | "stone";
+export const KirbySpecialType = {
+  Inhale: "inhale",
+  FinalCutter: "final_cutter",
+  Stone: "stone",
+} as const;
+export type KirbySpecialType =
+  (typeof KirbySpecialType)[keyof typeof KirbySpecialType];
 
 export function getKirbySpecialType(
   characterId: number,
@@ -491,20 +537,26 @@ export function getKirbySpecialType(
   if (!isKirbyCharacter(characterId)) return null;
   // Up-B: Final Cutter (SpecialHi..SpecialAirHiFall, 0x100..0x103)
   if (actionStateId >= 0x100 && actionStateId <= 0x103) {
-    return "final_cutter";
+    return KirbySpecialType.FinalCutter;
   }
   // Down-B: Stone (SpecialLwStart..SpecialAirLwEnd, 0x104..0x10c)
   if (actionStateId >= 0x104 && actionStateId <= 0x10c) {
-    return "stone";
+    return KirbySpecialType.Stone;
   }
   // Neutral-B: Inhale (SpecialNStart..SpecialAirNCopy, 0x10d..0x11e)
   if (actionStateId >= 0x10d && actionStateId <= 0x11e) {
-    return "inhale";
+    return KirbySpecialType.Inhale;
   }
   return null;
 }
 
-export type JigglypuffSpecialType = "pound" | "sing" | "rest";
+export const JigglypuffSpecialType = {
+  Pound: "pound",
+  Sing: "sing",
+  Rest: "rest",
+} as const;
+export type JigglypuffSpecialType =
+  (typeof JigglypuffSpecialType)[keyof typeof JigglypuffSpecialType];
 
 export function getJigglypuffSpecialType(
   characterId: number,
@@ -513,15 +565,15 @@ export function getJigglypuffSpecialType(
   if (!isJigglypuffCharacter(characterId)) return null;
   // Neutral-B: Pound (SpecialN 0x0e6, SpecialAirN 0x0e7)
   if (actionStateId === 0x0e6 || actionStateId === 0x0e7) {
-    return "pound";
+    return JigglypuffSpecialType.Pound;
   }
   // Up-B: Sing (SpecialHi 0x0e8, SpecialAirHi 0x0e9)
   if (actionStateId === 0x0e8 || actionStateId === 0x0e9) {
-    return "sing";
+    return JigglypuffSpecialType.Sing;
   }
   // Down-B: Rest (SpecialLw 0x0ea, SpecialAirLw 0x0eb)
   if (actionStateId === 0x0ea || actionStateId === 0x0eb) {
-    return "rest";
+    return JigglypuffSpecialType.Rest;
   }
   return null;
 }

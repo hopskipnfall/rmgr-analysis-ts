@@ -16,16 +16,22 @@ import {
  *   (R also sets A|Z, stick clamped to +-80, halved under the half-stick
  *   flag). See docs/RMGR_SPEC.md §4.2.
  */
-export type InputViewMode = "raw" | "applied";
+export const InputViewMode = {
+  Raw: "raw",
+  Applied: "applied",
+} as const;
+export type InputViewMode = (typeof InputViewMode)[keyof typeof InputViewMode];
 
 /** Why the displayed value is not exactly what the mode name promises. */
-export type InputNote =
+export const InputNote = {
   /** Raw mode, but the file only holds the game's processed input for this frame (older files). */
-  | "processed-source"
+  ProcessedSource: "processed-source",
   /** Applied mode, but the derivation is not valid for this port (Remix DpadControl/DpadFunctions). */
-  | "applied-unavailable"
+  AppliedUnavailable: "applied-unavailable",
   /** Applied mode on a frame where the fighter is control-locked (countdown and frame 0), so the game's input is zero. */
-  | "controls-locked";
+  ControlsLocked: "controls-locked",
+} as const;
+export type InputNote = (typeof InputNote)[keyof typeof InputNote];
 
 export interface DisplayedInput {
   readonly input: InputFrame | undefined;
@@ -40,7 +46,12 @@ export const RAW_STICK_MAX = 128;
 export const APPLIED_STICK_MAX = 80;
 
 /** How much of a replay's input is recorded raw. */
-export type RawCoverage = "full" | "partial" | "none";
+export const RawCoverage = {
+  Full: "full",
+  Partial: "partial",
+  None: "none",
+} as const;
+export type RawCoverage = (typeof RawCoverage)[keyof typeof RawCoverage];
 
 /**
  * "full": every frame is raw (`familyVersion` 6+, core-only files). "partial":
@@ -48,9 +59,9 @@ export type RawCoverage = "full" | "partial" | "none";
  * raw (`familyVersion` <= 3).
  */
 export function rawCoverage(replay: Replay): RawCoverage {
-  if (inputKind(replay, 1) === "raw") return "full";
-  if (inputKind(replay, 0) === "raw") return "partial";
-  return "none";
+  if (inputKind(replay, 1) === "raw") return RawCoverage.Full;
+  if (inputKind(replay, 0) === "raw") return RawCoverage.Partial;
+  return RawCoverage.None;
 }
 
 /**
@@ -102,10 +113,10 @@ export function selectDisplayedInput(
   // A processed CPU frame holds the AI's output, so only raw frames lack it.
   const cpuPadOnly = kind === "raw" && isCpuPort(replay, recorded.port);
   const stickMax = kind === "raw" ? RAW_STICK_MAX : APPLIED_STICK_MAX;
-  if (mode === "raw") {
+  if (mode === InputViewMode.Raw) {
     return {
       input: recorded,
-      note: kind === "processed" ? "processed-source" : null,
+      note: kind === "processed" ? InputNote.ProcessedSource : null,
       cpuPadOnly,
       stickMax,
     };
@@ -123,7 +134,7 @@ export function selectDisplayedInput(
     // The countdown and frame 0 are control-locked: the fighter's input is zero.
     return {
       input: { ...recorded, buttons: 0, stickX: 0, stickY: 0 },
-      note: "controls-locked",
+      note: InputNote.ControlsLocked,
       cpuPadOnly,
       stickMax: APPLIED_STICK_MAX,
     };
@@ -131,7 +142,7 @@ export function selectDisplayedInput(
   if (!isAppliedInputDerivable(replay, recorded.port)) {
     return {
       input: recorded,
-      note: "applied-unavailable",
+      note: InputNote.AppliedUnavailable,
       cpuPadOnly,
       stickMax: RAW_STICK_MAX,
     };
@@ -149,7 +160,13 @@ export function selectDisplayedInput(
 }
 
 /** Whether a port's game-applied input can be used for analysis, and why not. */
-export type AnalysisInputStatus = "ok" | "cpu" | "unavailable";
+export const AnalysisInputStatus = {
+  Ok: "ok",
+  Cpu: "cpu",
+  Unavailable: "unavailable",
+} as const;
+export type AnalysisInputStatus =
+  (typeof AnalysisInputStatus)[keyof typeof AnalysisInputStatus];
 
 export interface AnalysisInput {
   readonly stickX: number;
@@ -169,12 +186,12 @@ export function analysisInput(
   replay: Replay,
   recorded: InputFrame | undefined,
 ): AnalysisInput {
-  const shown = selectDisplayedInput(replay, recorded, "applied");
+  const shown = selectDisplayedInput(replay, recorded, InputViewMode.Applied);
   const status: AnalysisInputStatus = shown.cpuPadOnly
-    ? "cpu"
-    : shown.note === "applied-unavailable"
-      ? "unavailable"
-      : "ok";
+    ? AnalysisInputStatus.Cpu
+    : shown.note === InputNote.AppliedUnavailable
+      ? AnalysisInputStatus.Unavailable
+      : AnalysisInputStatus.Ok;
   return {
     stickX: shown.input?.stickX ?? 0,
     stickY: shown.input?.stickY ?? 0,

@@ -24,12 +24,18 @@ import {
   computeRecoveryVerdictSpans,
   type VerdictSpan,
 } from "./recoveryVerdicts.js";
-import type { RecoveryVerdict } from "./recoveryHeuristics.js";
+import { RecoveryVerdict } from "./recoveryHeuristics.js";
+import { perReplay } from "./perReplay.js";
+import { RecoveryVerdictEventKind } from "./recoveryVerdicts.js";
+import { EdgeGuardEventKind } from "./edgeGuard.js";
 
+export const SituationCategory = {
+  Hopeless: "hopeless", // entryVerdict === "dead"
+  Contestable: "contestable", // entryVerdict === "reaches-stage" or "dead-if-ledge-occupied" -- see this file's top doc comment for why these two are merged
+  Unclassified: "unclassified", // entryVerdict is null (unsupported character/state, etc.)
+} as const;
 export type SituationCategory =
-  | "hopeless" // entryVerdict === "dead"
-  | "contestable" // entryVerdict === "reaches-stage" or "dead-if-ledge-occupied" -- see this file's top doc comment for why these two are merged
-  | "unclassified"; // entryVerdict is null (unsupported character/state, etc.)
+  (typeof SituationCategory)[keyof typeof SituationCategory];
 
 export interface ClassifiedSituation {
   readonly recoveringPort: PortIndex;
@@ -37,6 +43,8 @@ export interface ClassifiedSituation {
   readonly enteredFrameIndex: number;
   readonly resolutionFrameIndex: number;
   readonly resolutionKind: "recovery-success" | "recovery-failure";
+  /** The match ended in the middle of it with neither player losing a stock. */
+  readonly unresolved?: true;
 
   /** The verdict at the situation's opening trigger (hitstun-exit). null if unclassified. */
   readonly entryVerdict: RecoveryVerdict | null;
@@ -86,14 +94,14 @@ function categoryForVerdict(
   verdict: RecoveryVerdict | null,
 ): SituationCategory {
   switch (verdict) {
-    case "dead":
-      return "hopeless";
-    case "reaches-stage":
-    case "dead-if-ledge-occupied":
-      return "contestable";
-    case "not-implemented":
+    case RecoveryVerdict.Dead:
+      return SituationCategory.Hopeless;
+    case RecoveryVerdict.ReachesStage:
+    case RecoveryVerdict.DeadIfLedgeOccupied:
+      return SituationCategory.Contestable;
+    case RecoveryVerdict.NotImplemented:
     case null:
-      return "unclassified";
+      return SituationCategory.Unclassified;
   }
 }
 
@@ -277,21 +285,9 @@ function recoveringPlayerDamageGained(
  * Memoized per replay (matchView.ts calls this from renderStatsPanel, which re-runs on every
  * perspective-port toggle, not just on load).
  */
-const classifiedSituationsCache = new WeakMap<Replay, ClassifiedSituation[]>();
+export const computeClassifiedSituations = perReplay(classifySituations);
 
-export function computeClassifiedSituations(
-  replay: Replay,
-): ClassifiedSituation[] {
-  const cached = classifiedSituationsCache.get(replay);
-  if (cached) return cached;
-  const result = computeClassifiedSituationsUncached(replay);
-  classifiedSituationsCache.set(replay, result);
-  return result;
-}
-
-function computeClassifiedSituationsUncached(
-  replay: Replay,
-): ClassifiedSituation[] {
+function classifySituations(replay: Replay): ClassifiedSituation[] {
   const edgeGuardEvents = computeEdgeGuardEvents(replay);
   if (edgeGuardEvents.length === 0) return [];
 
@@ -301,13 +297,13 @@ function computeClassifiedSituationsUncached(
 
   for (let i = 0; i < edgeGuardEvents.length; i++) {
     const entered: EdgeGuardEvent = edgeGuardEvents[i]!;
-    if (entered.kind !== "situation-entered") continue;
+    if (entered.kind !== EdgeGuardEventKind.SituationEntered) continue;
 
     const resolution: EdgeGuardEvent | undefined = edgeGuardEvents[i + 1];
     if (
       !resolution ||
-      (resolution.kind !== "recovery-success" &&
-        resolution.kind !== "recovery-failure")
+      (resolution.kind !== EdgeGuardEventKind.RecoverySuccess &&
+        resolution.kind !== EdgeGuardEventKind.RecoveryFailure)
     )
       continue;
 
@@ -321,7 +317,7 @@ function computeClassifiedSituationsUncached(
     const entrySpan = findSpanInWindow(
       spans,
       recoveringPort,
-      "recovery-verdict",
+      RecoveryVerdictEventKind.RecoveryVerdict,
       enteredFrameIndex,
       resolutionFrameIndex,
       false,
@@ -330,7 +326,7 @@ function computeClassifiedSituationsUncached(
     const jumpSpan = findSpanInWindow(
       spans,
       recoveringPort,
-      "jumped-verdict",
+      RecoveryVerdictEventKind.JumpedVerdict,
       enteredFrameIndex,
       resolutionFrameIndex,
       true,
@@ -393,15 +389,15 @@ function computeClassifiedSituationsUncached(
     // occur at/after the unsurvivable span's start avoids blaming an earlier
     // hit that actually *caused* the mid-situation degradation into "dead".
     let possibleAccidentalSave = false;
-    if (resolution.kind === "recovery-success") {
+    if (resolution.kind === EdgeGuardEventKind.RecoverySuccess) {
       for (const span of windowSpans) {
         const spanStart = Math.max(enteredFrameIndex, span.verdictFrameIndex);
         const spanSideX =
           replay.frames[spanStart]?.ports[recoveringPort]?.state?.positionX ??
           entryRecoveringX;
         const spanUnsurvivable =
-          span.verdict === "dead" ||
-          (span.verdict === "dead-if-ledge-occupied" &&
+          span.verdict === RecoveryVerdict.Dead ||
+          (span.verdict === RecoveryVerdict.DeadIfLedgeOccupied &&
             edgeGuarderHeldLedgeInWindow(
               replay,
               recoveringPort,
@@ -435,7 +431,7 @@ function computeClassifiedSituationsUncached(
     const recoveringAtResolution =
       replay.frames[resolutionFrameIndex]?.ports[recoveringPort]?.state;
     const recoveringEscapedViaLedge =
-      resolution.kind === "recovery-success" &&
+      resolution.kind === EdgeGuardEventKind.RecoverySuccess &&
       recoveringAtResolution !== undefined &&
       isLedgeState(recoveringAtResolution.actionStateId);
 
@@ -446,7 +442,7 @@ function computeClassifiedSituationsUncached(
     // ledge is not realistically an option.
     const missedLedgeHogOpportunity =
       !possibleAccidentalSave &&
-      entryVerdict === "dead-if-ledge-occupied" &&
+      entryVerdict === RecoveryVerdict.DeadIfLedgeOccupied &&
       !edgeGuarderHeldLedge &&
       recoveringEscapedViaLedge;
 
@@ -471,6 +467,7 @@ function computeClassifiedSituationsUncached(
       possibleAccidentalSave,
       damageDealtByGuarder,
       edgeGuarderWasHit,
+      ...(resolution.unresolved ? { unresolved: true as const } : {}),
     });
   }
 
@@ -490,7 +487,7 @@ export function hopelessEnteredFrameIndices(
 ): Set<number> {
   return new Set(
     situations
-      .filter((s) => s.category === "hopeless")
+      .filter((s) => s.category === SituationCategory.Hopeless)
       .map((s) => s.enteredFrameIndex),
   );
 }
@@ -500,8 +497,12 @@ export function hopelessEnteredFrameIndices(
 // docs/superpowers/specs/2026-09-10-classifier-aware-recovery-stats.md)
 // ---------------------------------------------------------------------------
 
+export const ClassifiedSituationEventKind = {
+  MissedLedgeHog: "missed-ledge-hog",
+  PossibleAccidentalSave: "possible-accidental-save",
+} as const;
 export type ClassifiedSituationEventKind =
-  "missed-ledge-hog" | "possible-accidental-save";
+  (typeof ClassifiedSituationEventKind)[keyof typeof ClassifiedSituationEventKind];
 
 export interface ClassifiedSituationEvent {
   /** Frame number (from `PostFrameUpdate.frame`), at the situation's resolution -- that's the
@@ -527,9 +528,9 @@ export function computeClassifiedSituationEvents(
   for (const s of computeClassifiedSituations(replay)) {
     const kind: ClassifiedSituationEventKind | null =
       s.missedLedgeHogOpportunity
-        ? "missed-ledge-hog"
+        ? ClassifiedSituationEventKind.MissedLedgeHog
         : s.possibleAccidentalSave
-          ? "possible-accidental-save"
+          ? ClassifiedSituationEventKind.PossibleAccidentalSave
           : null;
     if (kind === null) continue;
     const frame = replay.frames[s.resolutionFrameIndex]?.frame;
@@ -586,30 +587,42 @@ const DAMAGE_MID_THRESHOLD = 17;
  * edgeGuardEffectivenessScore's own branching exactly; that function is
  * defined in terms of this one.
  */
+export const EdgeGuardEffectivenessTier = {
+  Kill: "kill",
+  DamageHigh: "damage-high",
+  DamageMid: "damage-mid",
+  DamageLow: "damage-low",
+  NoDamage: "no-damage",
+  MissedLedgeHog: "missed-ledge-hog",
+  AccidentalSave: "accidental-save",
+  /**
+   * "hopeless" situation that resolved normally -- nothing was being tested, no tier applies.
+   * Also a situation the end of the match cut off.
+   */
+  Unscored: "unscored",
+} as const;
 export type EdgeGuardEffectivenessTier =
-  | "kill"
-  | "damage-high"
-  | "damage-mid"
-  | "damage-low"
-  | "no-damage"
-  | "missed-ledge-hog"
-  | "accidental-save"
-  /** "hopeless" situation that resolved normally -- nothing was being tested, no tier applies. */
-  | "unscored";
+  (typeof EdgeGuardEffectivenessTier)[keyof typeof EdgeGuardEffectivenessTier];
 
 export function edgeGuardEffectivenessTier(
   situation: ClassifiedSituation,
 ): EdgeGuardEffectivenessTier {
-  if (situation.missedLedgeHogOpportunity) return "missed-ledge-hog";
-  if (situation.possibleAccidentalSave) return "accidental-save";
-  if (situation.category === "hopeless") return "unscored";
-  if (situation.resolutionKind === "recovery-failure") return "kill";
+  if (situation.unresolved) return EdgeGuardEffectivenessTier.Unscored;
+  if (situation.missedLedgeHogOpportunity)
+    return EdgeGuardEffectivenessTier.MissedLedgeHog;
+  if (situation.possibleAccidentalSave)
+    return EdgeGuardEffectivenessTier.AccidentalSave;
+  if (situation.category === SituationCategory.Hopeless)
+    return EdgeGuardEffectivenessTier.Unscored;
+  if (situation.resolutionKind === EdgeGuardEventKind.RecoveryFailure)
+    return EdgeGuardEffectivenessTier.Kill;
   if (situation.damageDealtByGuarder >= DAMAGE_HIGH_THRESHOLD)
-    return "damage-high";
+    return EdgeGuardEffectivenessTier.DamageHigh;
   if (situation.damageDealtByGuarder >= DAMAGE_MID_THRESHOLD)
-    return "damage-mid";
-  if (situation.damageDealtByGuarder > 0) return "damage-low";
-  return "no-damage";
+    return EdgeGuardEffectivenessTier.DamageMid;
+  if (situation.damageDealtByGuarder > 0)
+    return EdgeGuardEffectivenessTier.DamageLow;
+  return EdgeGuardEffectivenessTier.NoDamage;
 }
 
 const TIER_BASE_SCORE: Record<EdgeGuardEffectivenessTier, number | null> = {
@@ -653,7 +666,7 @@ export function edgeGuardEffectivenessScore(
   // directly rather than relied on implicitly.
   const applyHitPenalty =
     situation.edgeGuarderWasHit &&
-    situation.resolutionKind !== "recovery-failure";
+    situation.resolutionKind !== EdgeGuardEventKind.RecoveryFailure;
   return applyHitPenalty
     ? baseScore + EDGE_GUARD_EFFECTIVENESS_SCORE.HIT_BY_RECOVERING_PLAYER
     : baseScore;

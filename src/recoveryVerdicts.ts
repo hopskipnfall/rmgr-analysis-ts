@@ -30,10 +30,15 @@ import {
   ACTION_STATE_JUMP_AERIAL_B,
   LEDGE_L_X,
   LEDGE_R_X,
-  type RecoveryVerdict,
+  RecoveryVerdict,
 } from "./recoveryHeuristics.js";
 
-export type RecoveryVerdictEventKind = "recovery-verdict" | "jumped-verdict";
+export const RecoveryVerdictEventKind = {
+  RecoveryVerdict: "recovery-verdict",
+  JumpedVerdict: "jumped-verdict",
+} as const;
+export type RecoveryVerdictEventKind =
+  (typeof RecoveryVerdictEventKind)[keyof typeof RecoveryVerdictEventKind];
 
 export interface RecoveryVerdictFrame {
   readonly port: PortIndex;
@@ -129,7 +134,7 @@ function findFirstVerdictFrame(
       return null;
     if (isNonActionableForRecovery(state)) continue;
     const verdict = classifyState(replay, state);
-    if (verdict !== null && verdict !== "not-implemented") {
+    if (verdict !== null && verdict !== RecoveryVerdict.NotImplemented) {
       return { frameIndex: i, verdict };
     }
   }
@@ -308,7 +313,7 @@ function computeRecoveryVerdictSpansUncached(replay: Replay): VerdictSpan[] {
             });
             if (
               preInputVerdict !== null &&
-              preInputVerdict !== "not-implemented"
+              preInputVerdict !== RecoveryVerdict.NotImplemented
             ) {
               found = { frameIndex: i, verdict: preInputVerdict };
             }
@@ -321,7 +326,7 @@ function computeRecoveryVerdictSpansUncached(replay: Replay): VerdictSpan[] {
               replay.frames[found.frameIndex]!.ports[port]!.state!;
             spans.push({
               port,
-              kind: "recovery-verdict",
+              kind: RecoveryVerdictEventKind.RecoveryVerdict,
               verdictFrameIndex: found.frameIndex,
               verdict: found.verdict,
               side: verdictState.positionX < 0 ? "left" : "right",
@@ -332,7 +337,9 @@ function computeRecoveryVerdictSpansUncached(replay: Replay): VerdictSpan[] {
               ),
             });
             deadAtDamagePercent =
-              found.verdict === "dead" ? verdictState.damagePercent : null;
+              found.verdict === RecoveryVerdict.Dead
+                ? verdictState.damagePercent
+                : null;
           }
         }
       }
@@ -352,9 +359,9 @@ function computeRecoveryVerdictSpansUncached(replay: Replay): VerdictSpan[] {
         ) {
           spans.push({
             port,
-            kind: "jumped-verdict",
+            kind: RecoveryVerdictEventKind.JumpedVerdict,
             verdictFrameIndex: i,
-            verdict: "dead",
+            verdict: RecoveryVerdict.Dead,
             side: state.positionX < 0 ? "left" : "right",
             holdEndFrameIndex: findHoldEndFrameIndex(replay, port, i),
           });
@@ -365,7 +372,7 @@ function computeRecoveryVerdictSpansUncached(replay: Replay): VerdictSpan[] {
               replay.frames[found.frameIndex]!.ports[port]!.state!;
             spans.push({
               port,
-              kind: "jumped-verdict",
+              kind: RecoveryVerdictEventKind.JumpedVerdict,
               verdictFrameIndex: found.frameIndex,
               verdict: found.verdict,
               side: verdictState.positionX < 0 ? "left" : "right",
@@ -376,7 +383,9 @@ function computeRecoveryVerdictSpansUncached(replay: Replay): VerdictSpan[] {
               ),
             });
             deadAtDamagePercent =
-              found.verdict === "dead" ? verdictState.damagePercent : null;
+              found.verdict === RecoveryVerdict.Dead
+                ? verdictState.damagePercent
+                : null;
           }
         }
       }

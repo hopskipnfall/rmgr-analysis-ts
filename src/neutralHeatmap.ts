@@ -6,6 +6,7 @@ import {
 } from "@hopskipnfall/rmgr";
 import { computeAngelInvincibilityEvents } from "./angelInvincibility.js";
 import { computeNeutralHitEvents } from "./neutralHits.js";
+import { AngelInvincibilityEventKind } from "./angelInvincibility.js";
 
 export interface HeatmapPoint {
   readonly x: number;
@@ -48,7 +49,7 @@ export function collectHeatmapPoints(
     perspectiveAllowedFrameIndices = new Set<number>();
     opponentAllowedFrameIndices = new Set<number>();
     for (const ev of computeAngelInvincibilityEvents(replay)) {
-      if (ev.kind !== "angel-entered") continue;
+      if (ev.kind !== AngelInvincibilityEventKind.AngelEntered) continue;
       const windowStart = ev.frame;
       const windowEnd = ev.frame + ANGEL_WINDOW_FRAMES;
       if (ev.respawnPort === opponentPort) {

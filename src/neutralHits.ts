@@ -28,9 +28,12 @@ import {
   getMoveFirstActiveAfc,
   isMissedZCancelState,
   missedZCancelAerialMove,
-  type NeutralMoveId,
+  NeutralMoveId,
 } from "./neutralMoves.js";
 import { stageGeometry, supportsNeutralAnalysis } from "./stageGeometry.js";
+import { lastStockLossUnrecorded, lostLastStock } from "./matchEnd.js";
+import { perReplay } from "./perReplay.js";
+import { RecoveryVerdict } from "./recoveryHeuristics.js";
 
 const PORTS: readonly PortIndex[] = [0, 1, 2, 3];
 
@@ -53,29 +56,46 @@ const CORNER_EDGE_MARGIN = 550;
 /** Maximum horizontal distance between players for a cornered victim to count as actively pressured in the corner. */
 const CORNER_PRESSURE_MAX_DX = 1800;
 
+export const NeutralOpeningReason = {
+  MissedZCancel: "missed-z-cancel",
+  ShieldPressure: "shield-pressure",
+  ShieldPunish: "shield-punish",
+  RollPunish: "roll-punish",
+  WhiffPunish: "whiff-punish",
+  StuffedStartup: "stuffed-startup",
+  UnsafeHit: "unsafe-hit",
+  LandingLag: "landing-lag",
+  LedgePunish: "ledge-punish",
+  TechChase: "tech-chase",
+  JumpPunish: "jump-punish",
+  AirHit: "air-hit",
+  StandingHit: "standing-hit",
+  Trade: "trade",
+  Reversal: "reversal",
+  Unknown: "unknown",
+} as const;
 export type NeutralOpeningReason =
-  | "missed-z-cancel"
-  | "shield-pressure"
-  | "shield-punish"
-  | "roll-punish"
-  | "whiff-punish"
-  | "stuffed-startup"
-  | "unsafe-hit"
-  | "landing-lag"
-  | "ledge-punish"
-  | "tech-chase"
-  | "jump-punish"
-  | "air-hit"
-  | "standing-hit"
-  | "trade"
-  | "reversal"
-  | "unknown";
+  (typeof NeutralOpeningReason)[keyof typeof NeutralOpeningReason];
 
+export const NeutralOpeningZone = {
+  Center: "center",
+  Corner: "corner",
+  SidePlatform: "side-platform",
+  TopPlatform: "top-platform",
+  Air: "air",
+  Other: "other",
+} as const;
 export type NeutralOpeningZone =
-  "center" | "corner" | "side-platform" | "top-platform" | "air" | "other";
+  (typeof NeutralOpeningZone)[keyof typeof NeutralOpeningZone];
 
+export const NeutralInteractionOutcome = {
+  Reset: "reset",
+  Ko: "ko",
+  Reversal: "reversal",
+  Incomplete: "incomplete",
+} as const;
 export type NeutralInteractionOutcome =
-  "reset" | "ko" | "reversal" | "incomplete";
+  (typeof NeutralInteractionOutcome)[keyof typeof NeutralInteractionOutcome];
 
 export interface NeutralOpeningClassification {
   readonly reason: NeutralOpeningReason;
@@ -117,6 +137,9 @@ export interface NeutralHitEvent {
    * totalHitsLanded. */
   readonly preSituationHits?: number;
   readonly situationHits?: number;
+  /** Each player's damage just before the opening hit. */
+  readonly attackerStartDamage: number;
+  readonly victimStartDamage: number;
   readonly totalDamageDealt?: number;
   readonly damageTakenDuringAdvantage?: number;
   readonly convertedToEdgeGuard?: boolean;
@@ -297,11 +320,11 @@ function classifyStageZone(
   const platforms = stageGeometry(replay.matchSettings?.stageId);
   const ground = platforms?.find((p) => p.kind === "ground");
   if (!platforms || !ground) {
-    return { victimZone: "other", victimCornered: false };
+    return { victimZone: NeutralOpeningZone.Other, victimCornered: false };
   }
 
   if (isPostAirborne(victim)) {
-    return { victimZone: "air", victimCornered: false };
+    return { victimZone: NeutralOpeningZone.Air, victimCornered: false };
   }
 
   const elevated = platforms.filter((p) => p.kind === "platform");
@@ -313,10 +336,16 @@ function classifyStageZone(
       if (p.y > maxPlatY) maxPlatY = p.y;
     }
     if (maxPlatY > minPlatY + 100 && victim.positionY >= maxPlatY - 100) {
-      return { victimZone: "top-platform", victimCornered: false };
+      return {
+        victimZone: NeutralOpeningZone.TopPlatform,
+        victimCornered: false,
+      };
     }
     if (victim.positionY >= minPlatY - 100) {
-      return { victimZone: "side-platform", victimCornered: false };
+      return {
+        victimZone: NeutralOpeningZone.SidePlatform,
+        victimCornered: false,
+      };
     }
   }
 
@@ -324,7 +353,7 @@ function classifyStageZone(
     victim.positionX <= ground.leftX + CORNER_EDGE_MARGIN ||
     victim.positionX >= ground.rightX - CORNER_EDGE_MARGIN;
   if (!inCorner) {
-    return { victimZone: "center", victimCornered: false };
+    return { victimZone: NeutralOpeningZone.Center, victimCornered: false };
   }
 
   const victimCornered =
@@ -333,7 +362,7 @@ function classifyStageZone(
     Math.sign(victim.positionX) * (victim.positionX - attacker.positionX) > 0 &&
     Math.abs(victim.positionX - attacker.positionX) <= CORNER_PRESSURE_MAX_DX;
 
-  return { victimZone: "corner", victimCornered };
+  return { victimZone: NeutralOpeningZone.Corner, victimCornered };
 }
 
 function isForcedPostAttackLagState(actionStateId: number): boolean {
@@ -376,7 +405,7 @@ function countConsecutiveMoveFrames(
       if (
         (post.actionStateId === nextStateId &&
           post.actionFrameCounter > nextAfc) ||
-        (move === "jab" && post.actionStateId !== nextStateId)
+        (move === NeutralMoveId.Jab && post.actionStateId !== nextStateId)
       ) {
         break;
       }
@@ -550,7 +579,7 @@ function findPrecedingForcedLagMove(
           prevMoveAfc !== undefined &&
           post.actionStateId === prevMoveStateId &&
           post.actionFrameCounter > prevMoveAfc) ||
-        (mv === "jab" && post.actionStateId !== prevMoveStateId)
+        (mv === NeutralMoveId.Jab && post.actionStateId !== prevMoveStateId)
       ) {
         break;
       } else {
@@ -869,7 +898,7 @@ function classifyUnsafeShieldPressure(
     goodName,
   );
   if (prevMove) {
-    if (prevMove === "grab") return null;
+    if (prevMove === NeutralMoveId.Grab) return null;
     const framesInMove = countConsecutiveMoveFrames(
       replay,
       hitFrameIndex - 1,
@@ -939,7 +968,7 @@ function classifyUnsafeShieldPressure(
     );
     if (lagMove) {
       if (
-        lagMove.move !== "grab" &&
+        lagMove.move !== NeutralMoveId.Grab &&
         findFreshShieldStunFrame(
           replay,
           attackerPort,
@@ -983,7 +1012,8 @@ function classifyUnsafeShieldPressure(
       break;
     }
   }
-  if (moveEnd === -1 || !lastMove || lastMove === "grab") return null;
+  if (moveEnd === -1 || !lastMove || lastMove === NeutralMoveId.Grab)
+    return null;
 
   const framesInMove = countConsecutiveMoveFrames(
     replay,
@@ -1275,7 +1305,7 @@ export function classifyNeutralOpening(
   const victimCurrPost = replay.frames[hitFrameIndex]?.ports[victimPort]?.state;
   const attackerCurrPost =
     replay.frames[hitFrameIndex]?.ports[attackerPort]?.state;
-  if (!victimPrevPost) return { reason: "unknown" };
+  if (!victimPrevPost) return { reason: NeutralOpeningReason.Unknown };
 
   const { victimZone, victimCornered } = classifyStageZone(
     replay,
@@ -1309,7 +1339,7 @@ export function classifyNeutralOpening(
       ) ??
       undefined;
     return {
-      reason: "trade",
+      reason: NeutralOpeningReason.Trade,
       reasonDetail: "Simultaneous trade",
       victimMove: tradedVictimMove,
       ...spatial,
@@ -1346,11 +1376,11 @@ export function classifyNeutralOpening(
         goodName,
       );
       if (
-        mv === "nair" ||
-        mv === "fair" ||
-        mv === "bair" ||
-        mv === "uair" ||
-        mv === "dair"
+        mv === NeutralMoveId.Nair ||
+        mv === NeutralMoveId.Fair ||
+        mv === NeutralMoveId.Bair ||
+        mv === NeutralMoveId.Uair ||
+        mv === NeutralMoveId.Dair
       ) {
         if (!aerialMove || aerialMove === mv) {
           aerialMove = mv;
@@ -1406,7 +1436,7 @@ export function classifyNeutralOpening(
       }
     }
     return {
-      reason: "missed-z-cancel",
+      reason: NeutralOpeningReason.MissedZCancel,
       reasonDetail: hitShieldBeforeMissedZ
         ? punishedOutOfShield
           ? "Missed Z-cancel on shield (punished out of shield)"
@@ -1431,7 +1461,7 @@ export function classifyNeutralOpening(
   );
   if (shieldPressureMove) {
     return {
-      reason: "shield-pressure",
+      reason: NeutralOpeningReason.ShieldPressure,
       reasonDetail: "Attacked into shield (punished out of shield)",
       victimMove: shieldPressureMove,
       ...spatial,
@@ -1445,7 +1475,7 @@ export function classifyNeutralOpening(
       isShieldRollActionState(victimCurrPost.actionStateId))
   ) {
     return {
-      reason: "roll-punish",
+      reason: NeutralOpeningReason.RollPunish,
       reasonDetail: "Caught during shield roll",
       ...spatial,
     };
@@ -1454,7 +1484,7 @@ export function classifyNeutralOpening(
   // Rule 5: Shield Punish (shield break / dizzy, grabbed while shielding, caught dropping shield in ShieldOff, caught in early ShieldDrop, or shield-poked)
   if (isShieldBreakOrStunState(victimPrevPost.actionStateId)) {
     return {
-      reason: "shield-punish",
+      reason: NeutralOpeningReason.ShieldPunish,
       reasonDetail: "Punished after shield break (dizzy)",
       ...spatial,
     };
@@ -1476,7 +1506,7 @@ export function classifyNeutralOpening(
         ? "Caught dropping shield (ShieldOff lag)"
         : "Shield-poked";
     return {
-      reason: "shield-punish",
+      reason: NeutralOpeningReason.ShieldPunish,
       reasonDetail,
       ...spatial,
     };
@@ -1496,7 +1526,7 @@ export function classifyNeutralOpening(
         ? "Caught escaping shield pressure (shield drop)"
         : "Caught shield-dropping";
     return {
-      reason: "shield-punish",
+      reason: NeutralOpeningReason.ShieldPunish,
       reasonDetail,
       ...spatial,
     };
@@ -1536,7 +1566,7 @@ export function classifyNeutralOpening(
     );
     if (victimMoveFrame < firstActiveAfc) {
       return {
-        reason: "stuffed-startup",
+        reason: NeutralOpeningReason.StuffedStartup,
         reasonDetail: "Interrupted during attack startup",
         victimMove: prevMove,
         ...spatial,
@@ -1557,7 +1587,7 @@ export function classifyNeutralOpening(
           attackerPrevPost.hitstunCounter ?? 0,
         );
       return {
-        reason: "unsafe-hit",
+        reason: NeutralOpeningReason.UnsafeHit,
         reasonDetail: attackerStillInHitstun
           ? "Hit by lingering attack during move"
           : "Punished in move endlag after connecting",
@@ -1566,7 +1596,7 @@ export function classifyNeutralOpening(
       };
     }
     return {
-      reason: "whiff-punish",
+      reason: NeutralOpeningReason.WhiffPunish,
       reasonDetail: isVictimAirborneAtHit
         ? "Aerial beaten / whiff-punished"
         : "Whiff-punished during attack recovery",
@@ -1599,7 +1629,7 @@ export function classifyNeutralOpening(
           victimPrevPost.actionStateId === ActionStateId.LandingSpecial ||
           victimPrevPost.actionStateId === ActionStateId.FallSpecial;
         return {
-          reason: "whiff-punish",
+          reason: NeutralOpeningReason.WhiffPunish,
           reasonDetail: isUpBLag
             ? "Whiff-punished in Up-B recovery lag"
             : "Whiff-punished during Z-cancel landing lag",
@@ -1613,7 +1643,7 @@ export function classifyNeutralOpening(
   // Rule 8: Stuffed Jump Squat (0x014/0x015)
   if (isJumpSquatState(victimPrevPost.actionStateId)) {
     return {
-      reason: "stuffed-startup",
+      reason: NeutralOpeningReason.StuffedStartup,
       reasonDetail:
         victimPrevPost.actionStateId === ActionStateId.ShieldJumpSquat
           ? "Caught jumping out of shield (jump squat)"
@@ -1626,15 +1656,15 @@ export function classifyNeutralOpening(
   // directly on hitFrameIndex - 1 (without a preceding whiffed attack caught by Rule 7).
   if (victimPrevPost.actionStateId === ActionStateId.LandingSpecial) {
     return {
-      reason: "landing-lag",
+      reason: NeutralOpeningReason.LandingLag,
       reasonDetail: "Punished during Up-B landing lag",
-      victimMove: "special-hi",
+      victimMove: NeutralMoveId.SpecialHi,
       ...spatial,
     };
   }
   if (isLandingLagActionState(victimPrevPost.actionStateId)) {
     return {
-      reason: "landing-lag",
+      reason: NeutralOpeningReason.LandingLag,
       reasonDetail: "Punished during empty landing lag",
       ...spatial,
     };
@@ -1646,7 +1676,7 @@ export function classifyNeutralOpening(
       victimPrevPost.actionStateId === ActionStateId.CliffCatch ||
       victimPrevPost.actionStateId === ActionStateId.CliffWait;
     return {
-      reason: "ledge-punish",
+      reason: NeutralOpeningReason.LedgePunish,
       reasonDetail: hanging
         ? "Hit while hanging on ledge"
         : "Punished during ledge getup",
@@ -1670,7 +1700,7 @@ export function classifyNeutralOpening(
         ? "Punished after missed tech"
         : "Punished during floor getup";
     return {
-      reason: "tech-chase",
+      reason: NeutralOpeningReason.TechChase,
       reasonDetail,
       ...spatial,
     };
@@ -1732,7 +1762,7 @@ export function classifyNeutralOpening(
             ? "Retreating jump caught"
             : "Jump intercepted without attacking";
       return {
-        reason: "jump-punish",
+        reason: NeutralOpeningReason.JumpPunish,
         reasonDetail,
         ...spatial,
       };
@@ -1747,7 +1777,7 @@ export function classifyNeutralOpening(
     );
     if (postWhiffAirMove) {
       return {
-        reason: "whiff-punish",
+        reason: NeutralOpeningReason.WhiffPunish,
         reasonDetail: "Aerial whiff-punished right after recovery",
         victimMove: postWhiffAirMove,
         ...spatial,
@@ -1761,7 +1791,7 @@ export function classifyNeutralOpening(
           ? "Caught retreating in the air"
           : "Caught airborne in neutral";
     return {
-      reason: "air-hit",
+      reason: NeutralOpeningReason.AirHit,
       reasonDetail,
       ...spatial,
     };
@@ -1777,7 +1807,7 @@ export function classifyNeutralOpening(
   );
   if (postWhiffMove) {
     return {
-      reason: "whiff-punish",
+      reason: NeutralOpeningReason.WhiffPunish,
       reasonDetail: "Whiff-punished right after attack recovery",
       victimMove: postWhiffMove,
       ...spatial,
@@ -1797,7 +1827,7 @@ export function classifyNeutralOpening(
           : "Hit while grounded in neutral";
 
   return {
-    reason: "standing-hit",
+    reason: NeutralOpeningReason.StandingHit,
     reasonDetail,
     ...spatial,
   };
@@ -1808,7 +1838,9 @@ export function classifyNeutralOpening(
  * Tracks end-to-end advantage chains from first contact through follow-up hits,
  * situation conversions (offstage edge guard, ledge trap), and neutral reset (60F mutual actionable).
  */
-export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
+export const computeNeutralHitEvents = perReplay(findNeutralHitEvents);
+
+function findNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
   const events: NeutralHitEvent[] = [];
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return events;
@@ -1830,7 +1862,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
     { verdictFrameIndex: number; holdEndFrameIndex: number }[]
   >();
   for (const span of computeRecoveryVerdictSpans(replay)) {
-    if (span.verdict !== "dead") continue;
+    if (span.verdict !== RecoveryVerdict.Dead) continue;
     const list = deadSpansByPort.get(span.port) ?? [];
     list.push({
       verdictFrameIndex: span.verdictFrameIndex,
@@ -1945,7 +1977,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
       attackerPort,
       victimPort,
       hitType,
-      reason: isTrade ? "trade" : classification.reason,
+      reason: isTrade ? NeutralOpeningReason.Trade : classification.reason,
       reasonDetail: isTrade
         ? "Simultaneous trade"
         : classification.reasonDetail,
@@ -2005,6 +2037,8 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
       winnerPort,
       totalHitsLanded: attIsA ? item.totalHitsA : item.totalHitsB,
       ...splitHitsBySituation(item, attIsA),
+      attackerStartDamage: attIsA ? item.damageAtEntryA : item.damageAtEntryB,
+      victimStartDamage: attIsA ? item.damageAtEntryB : item.damageAtEntryA,
       totalDamageDealt: attIsA ? totalDamageA : totalDamageB,
       damageTakenDuringAdvantage: attIsA ? totalDamageB : totalDamageA,
       convertedToEdgeGuard: item.convertedToEdgeGuard,
@@ -2136,7 +2170,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
           postB.damagePercent,
           att,
           true,
-          "ko",
+          NeutralInteractionOutcome.Ko,
         );
         active = null;
       } else if (attPost.stocksRemaining < attEntryStocks) {
@@ -2151,7 +2185,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
           postB.damagePercent,
           vic,
           true,
-          "ko",
+          NeutralInteractionOutcome.Ko,
         );
         active = null;
       } else {
@@ -2246,7 +2280,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
                 postB.damagePercent,
                 vic,
                 false,
-                "reversal",
+                NeutralInteractionOutcome.Reversal,
               );
             } else {
               const totalDamageA = Math.max(
@@ -2272,7 +2306,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
                 postB.damagePercent,
                 winner,
                 false,
-                "reset",
+                NeutralInteractionOutcome.Reset,
               );
             }
 
@@ -2399,9 +2433,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
     const totalDamageB = Math.max(0, postADamage - active.damageAtEntryA);
     const damageAttDealt = att === portA ? totalDamageA : totalDamageB;
     const damageVicDealt = att === portA ? totalDamageB : totalDamageA;
-    const isKO: boolean = Boolean(
-      replay.matchResult && replay.matchResult.placements[vic] === -1,
-    );
+    const isKO = lostLastStock(replay, vic);
 
     if (active.winnerPort === null) {
       if (damageAttDealt > damageVicDealt) {
@@ -2537,6 +2569,7 @@ export function computeNeutralHitsStats(
       }
       lastStocks = post.stocksRemaining;
     }
+    if (lastStockLossUnrecorded(replay, opp)) stocksTaken++;
   }
 
   const totalHitsLanded = openingsLanded.length;

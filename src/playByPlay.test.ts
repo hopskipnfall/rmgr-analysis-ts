@@ -129,6 +129,17 @@ const twoHits = [
   ...hold(60, {}, { damage: 20 }),
 ];
 
+const knockedOff = [
+  ...hold(10, {}, {}),
+  ...hold(5, attack, hit(50, 1, offstage)),
+  ...hold(10, {}, { ...offstage, action: ActionStateId.Fall, damage: 50 }),
+];
+
+const onLedge = [
+  ...hold(10, {}, {}),
+  ...hold(10, {}, { action: CLIFF_CATCH, x: 2400, y: -100, grounded: false }),
+];
+
 describe("analyzeMatch events", () => {
   it("reports a neutral hit", () => {
     expect(ofKind(makeReplay(twoHits), "neutral-hit")).toMatchObject([
@@ -168,12 +179,6 @@ describe("analyzeMatch events", () => {
       },
     ]);
   });
-
-  const knockedOff = [
-    ...hold(10, {}, {}),
-    ...hold(5, attack, hit(50, 1, offstage)),
-    ...hold(10, {}, { ...offstage, action: ActionStateId.Fall, damage: 50 }),
-  ];
 
   it("reports one edge guard for a recovery, and the stock it cost", () => {
     const replay = makeReplay([
@@ -226,11 +231,6 @@ describe("analyzeMatch events", () => {
     expect(edgeGuard).not.toHaveProperty("missedLedgeHog");
   });
 
-  const onLedge = [
-    ...hold(10, {}, {}),
-    ...hold(10, {}, { action: CLIFF_CATCH, x: 2400, y: -100, grounded: false }),
-  ];
-
   it("reports one ledge trap for a getup", () => {
     const replay = makeReplay([...onLedge, ...hold(40, {}, { x: 1500 })]);
     expect(ofKind(replay, "ledge-trap")).toMatchObject([
@@ -254,6 +254,77 @@ describe("analyzeMatch events", () => {
   it("leaves a ledge trap unresolved when the match ends some other way", () => {
     expect(ofKind(makeReplay(onLedge), "ledge-trap")).toMatchObject([
       { outcome: "unresolved", endFrameIndex: 19 },
+    ]);
+  });
+});
+
+describe("analyzeMatch stats at the end of a match", () => {
+  const stats = (
+    script: (readonly [Fighter, Fighter])[],
+    placements?: number[],
+  ) => analyzeMatch(makeReplay(script, { placements })).stats!;
+  const lost = [1, -1, 0, 0];
+
+  it("counts the stock that ends the match", () => {
+    const last = hold(20, {}, { stocks: 0 });
+    expect(stats(last, lost)[0]?.stocksTaken).toBe(1);
+    expect(stats(last)[0]?.stocksTaken).toBe(0);
+    const counted = [...last, ...hold(1, {}, { stocks: -1 })];
+    expect(stats(counted, lost)[0]?.stocksTaken).toBe(1);
+  });
+
+  it("counts the combo that ends the match as a kill", () => {
+    const combo = [1, 2, 3].flatMap((n) =>
+      hold(5, attack, hit(n * 10, n, { stocks: 0 })),
+    );
+    const script = [...hold(10, {}, { stocks: 0 }), ...combo];
+    expect(stats(script, lost)[0]?.killCombos).toBe(1);
+    expect(stats(script)[0]?.killCombos).toBe(0);
+    // Out of hitstun and still falling when the match ends.
+    const falling = hold(5, {}, { damage: 30, stocks: 0, grounded: false });
+    expect(stats([...script, ...falling], lost)[0]?.killCombos).toBe(1);
+    expect(stats([...script, ...falling])[0]?.killCombos).toBe(0);
+  });
+
+  it("leaves out an edge guard the end of the match cut off", () => {
+    expect(stats(knockedOff)[1]?.recoverySituations).toBe(0);
+    expect(stats(knockedOff)[0]?.edgeGuardEffectivenessCount).toBe(0);
+    expect(stats(knockedOff, lost)[1]).toMatchObject({
+      recoverySituations: 1,
+      recoverySuccesses: 0,
+    });
+  });
+
+  it("leaves out a ledge trap the end of the match cut off", () => {
+    expect(stats(onLedge)[1]?.ledgeGetupSituations).toBe(0);
+    expect(stats(onLedge)[0]?.ledgeTrapSituations).toBe(0);
+    expect(stats(onLedge, [-1, 1, 0, 0])[1]).toMatchObject({
+      ledgeGetupSituations: 1,
+      ledgeGetupSuccesses: 1,
+    });
+  });
+});
+
+describe("analyzeMatch timeline", () => {
+  it("covers the match with who had the advantage", () => {
+    const { timeline, events } = analyzeMatch(makeReplay(twoHits));
+    const opening = events.find((e) => e.kind === "neutral-hit")!;
+    expect(timeline).toEqual([
+      { startFrameIndex: 0, endFrameIndex: 9, advantagePort: null },
+      {
+        startFrameIndex: 10,
+        endFrameIndex: opening.endFrameIndex,
+        advantagePort: 0,
+      },
+      ...(opening.endFrameIndex < 79
+        ? [
+            {
+              startFrameIndex: opening.endFrameIndex + 1,
+              endFrameIndex: 79,
+              advantagePort: null,
+            },
+          ]
+        : []),
     ]);
   });
 });
@@ -436,6 +507,7 @@ describe("analyzeMatch on the bundled replays", () => {
     }
     // Every kind appears somewhere in the bundled replays.
     expect(Object.keys(totals).sort()).toEqual([
+      "aerial-landing",
       "combo",
       "combo-gap",
       "edge-guard",

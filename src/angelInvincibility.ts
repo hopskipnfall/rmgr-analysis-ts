@@ -8,8 +8,13 @@ import {
 /** Duration of spawn invulnerability after dropping off the revival platform (120f = 2.0s). */
 export const POST_DROP_INVULNERABILITY_FRAMES = 120;
 
+export const AngelInvincibilityEventKind = {
+  AngelEntered: "angel-entered",
+  AngelAvoidSuccess: "angel-avoid-success",
+  AngelAvoidFailure: "angel-avoid-failure",
+} as const;
 export type AngelInvincibilityEventKind =
-  "angel-entered" | "angel-avoid-success" | "angel-avoid-failure";
+  (typeof AngelInvincibilityEventKind)[keyof typeof AngelInvincibilityEventKind];
 
 export interface AngelInvincibilityEvent {
   readonly frame: number;
@@ -77,7 +82,7 @@ export function computeAngelInvincibilityEvents(
         events.push({
           frame: f.frame,
           frameIndex: i,
-          kind: "angel-entered",
+          kind: AngelInvincibilityEventKind.AngelEntered,
           respawnPort,
           oppPort,
         });
@@ -115,7 +120,9 @@ export function computeAngelInvincibilityEvents(
         events.push({
           frame: endFrame,
           frameIndex: endIdx,
-          kind: avoided ? "angel-avoid-success" : "angel-avoid-failure",
+          kind: avoided
+            ? AngelInvincibilityEventKind.AngelAvoidSuccess
+            : AngelInvincibilityEventKind.AngelAvoidFailure,
           respawnPort,
           oppPort,
           damageTaken,
@@ -146,23 +153,23 @@ export function computeAngelInvincibilityStats(
   let hitsTakenDuringOpponentAngel = 0;
 
   for (const ev of events) {
-    if (ev.kind === "angel-entered") {
+    if (ev.kind === AngelInvincibilityEventKind.AngelEntered) {
       if (ev.respawnPort === port) {
         angelSituations++;
       } else if (ev.oppPort === port) {
         avoidSituations++;
       }
     } else if (
-      ev.kind === "angel-avoid-success" ||
-      ev.kind === "angel-avoid-failure"
+      ev.kind === AngelInvincibilityEventKind.AngelAvoidSuccess ||
+      ev.kind === AngelInvincibilityEventKind.AngelAvoidFailure
     ) {
       if (ev.respawnPort === port) {
-        if (ev.kind === "angel-avoid-failure") {
+        if (ev.kind === AngelInvincibilityEventKind.AngelAvoidFailure) {
           angelHitsDealt += ev.hitsTaken ?? 1;
           angelDamageDealt += ev.damageTaken ?? 0;
         }
       } else if (ev.oppPort === port) {
-        if (ev.kind === "angel-avoid-success") {
+        if (ev.kind === AngelInvincibilityEventKind.AngelAvoidSuccess) {
           avoidSuccesses++;
         } else {
           damageTakenDuringOpponentAngel += ev.damageTaken ?? 0;

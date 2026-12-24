@@ -21,27 +21,29 @@ import {
  * multi-hit jabs (Jab1/2, Attack13, Attack100*), and multi-stage special states
  * into one move name per kit slot.
  */
-export type NeutralMoveId =
-  | "jab"
-  | "dash-attack"
-  | "ftilt"
-  | "utilt"
-  | "dtilt"
-  | "fsmash"
-  | "usmash"
-  | "dsmash"
-  | "nair"
-  | "fair"
-  | "bair"
-  | "uair"
-  | "dair"
-  | "grab"
-  | "special-n"
-  | "special-hi"
-  | "special-lw"
-  | "getup-attack"
-  | "ledge-attack"
-  | "projectile";
+export const NeutralMoveId = {
+  Jab: "jab",
+  DashAttack: "dash-attack",
+  Ftilt: "ftilt",
+  Utilt: "utilt",
+  Dtilt: "dtilt",
+  Fsmash: "fsmash",
+  Usmash: "usmash",
+  Dsmash: "dsmash",
+  Nair: "nair",
+  Fair: "fair",
+  Bair: "bair",
+  Uair: "uair",
+  Dair: "dair",
+  Grab: "grab",
+  SpecialN: "special-n",
+  SpecialHi: "special-hi",
+  SpecialLw: "special-lw",
+  GetupAttack: "getup-attack",
+  LedgeAttack: "ledge-attack",
+  Projectile: "projectile",
+} as const;
+export type NeutralMoveId = (typeof NeutralMoveId)[keyof typeof NeutralMoveId];
 
 export interface NeutralMoveAttribution {
   readonly move: NeutralMoveId;
@@ -53,11 +55,11 @@ export interface NeutralMoveAttribution {
 }
 
 const LANDING_AIR_TO_MOVE: Readonly<Record<number, NeutralMoveId>> = {
-  [ActionStateId.LandingAirN]: "nair",
-  [ActionStateId.LandingAirF]: "fair",
-  [ActionStateId.LandingAirB]: "bair",
-  [ActionStateId.LandingAirHi]: "uair",
-  [ActionStateId.LandingAirLw]: "dair",
+  [ActionStateId.LandingAirN]: NeutralMoveId.Nair,
+  [ActionStateId.LandingAirF]: NeutralMoveId.Fair,
+  [ActionStateId.LandingAirB]: NeutralMoveId.Bair,
+  [ActionStateId.LandingAirHi]: NeutralMoveId.Uair,
+  [ActionStateId.LandingAirLw]: NeutralMoveId.Dair,
 };
 
 const SPECIAL_SLOT_RE = /Special(?:Air)?(Hi|Lw|N)/;
@@ -117,66 +119,66 @@ export function classifyActionStateToMove(
   switch (actionStateId) {
     case ActionStateId.Jab1:
     case ActionStateId.Jab2:
-      return "jab";
+      return NeutralMoveId.Jab;
     case ActionStateId.DashAttack:
-      return "dash-attack";
+      return NeutralMoveId.DashAttack;
     case ActionStateId.FTilt1:
     case ActionStateId.FTilt2:
     case ActionStateId.FTilt3:
     case ActionStateId.FTilt4:
     case ActionStateId.FTilt5:
-      return "ftilt";
+      return NeutralMoveId.Ftilt;
     case ActionStateId.UTilt:
-      return "utilt";
+      return NeutralMoveId.Utilt;
     case ActionStateId.DTilt:
-      return "dtilt";
+      return NeutralMoveId.Dtilt;
     case ActionStateId.FSmash1:
     case ActionStateId.FSmash2:
     case ActionStateId.FSmash3:
     case ActionStateId.FSmash4:
     case ActionStateId.FSmash5:
-      return "fsmash";
+      return NeutralMoveId.Fsmash;
     case ActionStateId.USmash:
-      return "usmash";
+      return NeutralMoveId.Usmash;
     case ActionStateId.DSmash:
-      return "dsmash";
+      return NeutralMoveId.Dsmash;
     case ActionStateId.Nair:
-      return "nair";
+      return NeutralMoveId.Nair;
     case ActionStateId.Fair:
-      return "fair";
+      return NeutralMoveId.Fair;
     case ActionStateId.Bair:
-      return "bair";
+      return NeutralMoveId.Bair;
     case ActionStateId.Uair:
-      return "uair";
+      return NeutralMoveId.Uair;
     case ActionStateId.Dair:
-      return "dair";
+      return NeutralMoveId.Dair;
     case ActionStateId.Grab:
     case ActionStateId.GrabPull:
     case ActionStateId.GrabWait:
     case ActionStateId.ThrowF:
     case ActionStateId.ThrowB:
-      return "grab";
+      return NeutralMoveId.Grab;
     default:
       break;
   }
 
-  if (isGetUpAttackState(actionStateId)) return "getup-attack";
-  if (isLedgeAttackState(actionStateId)) return "ledge-attack";
+  if (isGetUpAttackState(actionStateId)) return NeutralMoveId.GetupAttack;
+  if (isLedgeAttackState(actionStateId)) return NeutralMoveId.LedgeAttack;
 
   if (actionStateId >= 0x0dc) {
     const name = getActionStateName(actionStateId, { characterId, goodName });
     if (name.startsWith("Attack13") || name.startsWith("Attack100")) {
-      return "jab";
+      return NeutralMoveId.Jab;
     }
     if (name.startsWith("Throw") || name.startsWith("HeavyThrow")) {
-      return "grab";
+      return NeutralMoveId.Grab;
     }
     const specialMatch = SPECIAL_SLOT_RE.exec(name);
     if (specialMatch) {
       const slot = specialMatch[1];
-      if (slot === "Hi") return "special-hi";
-      if (slot === "Lw") return "special-lw";
-      return "special-n";
+      if (slot === "Hi") return NeutralMoveId.SpecialHi;
+      if (slot === "Lw") return NeutralMoveId.SpecialLw;
+      return NeutralMoveId.SpecialN;
     }
   }
 
@@ -238,28 +240,28 @@ function mapItemToMove(item: ItemUpdate): NeutralMoveAttribution | null {
       case WPKind.ThunderJoltAir:
       case WPKind.ThunderJoltGround:
       case WPKind.PKFire:
-        return { move: "special-n", projectileKind: kindName };
+        return { move: NeutralMoveId.SpecialN, projectileKind: kindName };
       case WPKind.Cutter:
       case WPKind.EggThrow:
       case WPKind.SpinAttack:
       case WPKind.PKThunderHead:
       case WPKind.PKThunderTrail:
-        return { move: "special-hi", projectileKind: kindName };
+        return { move: NeutralMoveId.SpecialHi, projectileKind: kindName };
       case WPKind.SamusBomb:
       case WPKind.YoshiStar:
       case WPKind.ThunderHead:
       case WPKind.ThunderTrail:
-        return { move: "special-lw", projectileKind: kindName };
+        return { move: NeutralMoveId.SpecialLw, projectileKind: kindName };
       default:
         return null;
     }
   }
   if (item.linkId === ItemLinkId.Item) {
     if (item.kind === ITKind.Bomb) {
-      return { move: "special-lw", projectileKind: kindName };
+      return { move: NeutralMoveId.SpecialLw, projectileKind: kindName };
     }
     if (item.kind === ITKind.PKFirePillar) {
-      return { move: "special-n", projectileKind: kindName };
+      return { move: NeutralMoveId.SpecialN, projectileKind: kindName };
     }
   }
   return null;
@@ -386,7 +388,7 @@ export function attributeOpeningMove(
       );
       if (prevMove) return { move: prevMove };
     }
-    return { move: "grab" };
+    return { move: NeutralMoveId.Grab };
   }
 
   const distPlayers = Math.hypot(

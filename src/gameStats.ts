@@ -15,6 +15,16 @@ import {
   computeAngelInvincibilityStats,
 } from "./angelInvincibility.js";
 import {
+  attackDistribution,
+  computeAttacks,
+  type AttackDistribution,
+} from "./attackLog.js";
+import {
+  computeAerialLandings,
+  hasTimedZCancel,
+  supportsAerialLandings,
+} from "./aerialLandings.js";
+import {
   computeNeutralHitsStats,
   computeNeutralHitEvents,
   type NeutralOpeningReason,
@@ -22,6 +32,7 @@ import {
 import { computeKillCombos } from "./combos.js";
 import { computeMicroStats, type MicroStatCounts } from "./microStats.js";
 import type { NeutralMoveId } from "./neutralMoves.js";
+import { AerialLandingOutcome } from "./aerialLandings.js";
 
 /** Pooled per-reason opening counts, keyed by `NeutralOpeningReason`. */
 export type OpeningReasonCounts = Partial<Record<NeutralOpeningReason, number>>;
@@ -75,6 +86,16 @@ export interface RawCounters {
   damageLeakOnOpenings?: number;
   /** Openings won that were converted all the way to a kill. */
   openingsConvertedToKill?: number;
+
+  /**
+   * Aerials landed with landing lag to cancel, and how many were cancelled. See
+   * `AerialLanding.countsForZCancelRate`. Absent if this port's landings are not analyzed.
+   */
+  zCancelAttempts?: number;
+  zCancelSuccesses?: number;
+
+  /** Attacks this port threw, by what they were used for. */
+  attacks?: AttackDistribution;
 
   /**
    * Granular/secondary stats not shown as top-level numbers yet - see microStats.ts. Tracked so
@@ -198,6 +219,9 @@ export function computeRawCountersForPort(
   }
 
   const microStats = computeMicroStats(replay, port);
+  const zCancelLandings = computeAerialLandings(replay).filter(
+    (l) => l.port === port && l.countsForZCancelRate,
+  );
 
   return {
     recoverySituations: edgeStats.recoverySituations,
@@ -225,6 +249,15 @@ export function computeRawCountersForPort(
     damageDealtOnOpenings,
     damageLeakOnOpenings,
     openingsConvertedToKill,
+    ...(hasTimedZCancel(replay) && supportsAerialLandings(replay, port)
+      ? {
+          zCancelAttempts: zCancelLandings.length,
+          zCancelSuccesses: zCancelLandings.filter(
+            (l) => l.outcome === AerialLandingOutcome.ZCancelled,
+          ).length,
+        }
+      : {}),
+    attacks: attackDistribution(computeAttacks(replay), port),
     microStats,
   };
 }
