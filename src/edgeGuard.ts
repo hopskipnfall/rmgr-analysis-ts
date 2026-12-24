@@ -11,6 +11,8 @@ import {
   DREAM_LAND_STAGE_ID,
   supportsNeutralAnalysis,
 } from "./stageGeometry.js";
+import { lostLastStock } from "./matchEnd.js";
+import { perReplay } from "./perReplay.js";
 
 // ---------------------------------------------------------------------------
 // Zone geometry (Dream Land only)
@@ -130,6 +132,11 @@ export interface EdgeGuardEvent {
   readonly recoveringPort: PortIndex;
   /** Which port is "edge-guarding" in this situation. */
   readonly edgeGuardingPort: PortIndex;
+  /**
+   * On the event that closes a situation: the match ended in the middle of it with neither
+   * player losing a stock, so `kind` is only a placeholder. Stats leave the situation out.
+   */
+  readonly unresolved?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -186,27 +193,17 @@ interface SituationState {
  * incremental tracking would need a full recompute from scratch on every
  * backwards jump anyway.
  */
-export function computeEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
-  return traceEdgeGuardEvents(replay).events;
-}
+export const computeEdgeGuardEvents = perReplay(findEdgeGuardEvents);
 
-/**
- * computeEdgeGuardEvents, also saying whether the last situation was still open when the
- * replay ended (its resolution event is then inferred from the match result).
- */
-export function traceEdgeGuardEvents(replay: Replay): {
-  events: EdgeGuardEvent[];
-  openAtEnd: boolean;
-} {
+function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
   const events: EdgeGuardEvent[] = [];
-  let openAtEnd = false;
 
   // Only meaningful on Dream Land's ground, 2-player matches.
   if (!supportsNeutralAnalysis(replay.matchSettings?.stageId)) {
-    return { events, openAtEnd };
+    return events;
   }
   const seated = getSeatedPorts(replay);
-  if (seated.length !== 2) return { events, openAtEnd };
+  if (seated.length !== 2) return events;
 
   const [portA, portB] = seated as [PortIndex, PortIndex];
 
@@ -526,12 +523,14 @@ export function traceEdgeGuardEvents(replay: Replay): {
   if (situation !== null) {
     const lastFrame = replay.frames[replay.frames.length - 1];
     if (lastFrame !== undefined) {
-      openAtEnd = true;
-      const placements = replay.matchResult?.placements;
-      const recoveringEliminated =
-        placements?.[situation.recoveringPort] === -1;
-      const edgeGuardingEliminated =
-        placements?.[situation.edgeGuardingPort] === -1;
+      const recoveringEliminated = lostLastStock(
+        replay,
+        situation.recoveringPort,
+      );
+      const edgeGuardingEliminated = lostLastStock(
+        replay,
+        situation.edgeGuardingPort,
+      );
       // Default to "recovery-failure" (matches pre-existing behavior) unless
       // matchResult clearly shows it was the edge-guarder who lost instead.
       const kind: EdgeGuardEventKind =
@@ -544,11 +543,14 @@ export function traceEdgeGuardEvents(replay: Replay): {
         kind,
         recoveringPort: situation.recoveringPort,
         edgeGuardingPort: situation.edgeGuardingPort,
+        ...(!recoveringEliminated && !edgeGuardingEliminated
+          ? { unresolved: true as const }
+          : {}),
       });
     }
   }
 
-  return { events, openAtEnd };
+  return events;
 }
 
 // ---------------------------------------------------------------------------
@@ -596,7 +598,8 @@ export function computeEdgeGuardStats(
   let recoverySuccesses = 0;
   let currentEnteredFrameIndex: number | null = null;
 
-  for (const ev of events) {
+  for (const [i, ev] of events.entries()) {
+    if (ev.unresolved || events[i + 1]?.unresolved) continue;
     if (ev.kind === "situation-entered") {
       currentEnteredFrameIndex = ev.frameIndex;
       if (excludeEnteredFrameIndices?.has(ev.frameIndex)) continue;

@@ -23,6 +23,7 @@ import {
   isMissedTechState,
   isRollState,
 } from "./actionStates.js";
+import { lastStockLossUnrecorded } from "./matchEnd.js";
 
 /** Frames before combo start to seek to when jumping to a combo (1.0 s). */
 export const COMBO_JUMP_LEAD_IN_FRAMES = 60;
@@ -888,9 +889,37 @@ function scanCombos(replay: Replay, minHits: number): Combo[] {
     }
   }
 
-  // Replay over: whatever is still open never killed.
+  // Replay over. A combo still open when its victim lost their last stock killed: the recording
+  // stops before the death shows. Whatever else is open never killed.
   for (const port of [portA, portB]) {
     const pending = pendingLethal[port];
+    const lastFrameIndex = replay.frames.length - 1;
+    const lastFrame = replay.frames[lastFrameIndex];
+    if (lastFrame && lastStockLossUnrecorded(replay, port)) {
+      const endDamage = lastFrame.ports[port]?.state?.damagePercent ?? 0;
+      const last = activeCombo[port];
+      if (last && last.maxComboHits >= minHits) {
+        if (pending) settlePending(pending);
+        pushKill(
+          last,
+          lastFrame.frame,
+          lastFrameIndex,
+          endDamage,
+          last.lastComboFrame,
+          last.lastComboFrameIndex,
+        );
+      } else if (pending) {
+        pushKill(
+          pending,
+          lastFrame.frame,
+          lastFrameIndex,
+          endDamage,
+          pending.comboEndFrame,
+          pending.comboEndFrameIndex,
+        );
+      }
+      continue;
+    }
     if (pending) settlePending(pending);
     const active = activeCombo[port];
     if (active && active.maxComboHits >= minHits) {

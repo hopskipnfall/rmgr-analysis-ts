@@ -15,6 +15,11 @@ import {
   computeAngelInvincibilityStats,
 } from "./angelInvincibility.js";
 import {
+  computeAerialLandings,
+  hasTimedZCancel,
+  supportsAerialLandings,
+} from "./aerialLandings.js";
+import {
   computeNeutralHitsStats,
   computeNeutralHitEvents,
   type NeutralOpeningReason,
@@ -75,6 +80,13 @@ export interface RawCounters {
   damageLeakOnOpenings?: number;
   /** Openings won that were converted all the way to a kill. */
   openingsConvertedToKill?: number;
+
+  /**
+   * Aerials landed with landing lag to cancel, and how many were cancelled. See
+   * `AerialLanding.countsForZCancelRate`. Absent if this port's landings are not analyzed.
+   */
+  zCancelAttempts?: number;
+  zCancelSuccesses?: number;
 
   /**
    * Granular/secondary stats not shown as top-level numbers yet - see microStats.ts. Tracked so
@@ -198,6 +210,9 @@ export function computeRawCountersForPort(
   }
 
   const microStats = computeMicroStats(replay, port);
+  const zCancelLandings = computeAerialLandings(replay).filter(
+    (l) => l.port === port && l.countsForZCancelRate,
+  );
 
   return {
     recoverySituations: edgeStats.recoverySituations,
@@ -225,6 +240,14 @@ export function computeRawCountersForPort(
     damageDealtOnOpenings,
     damageLeakOnOpenings,
     openingsConvertedToKill,
+    ...(hasTimedZCancel(replay) && supportsAerialLandings(replay, port)
+      ? {
+          zCancelAttempts: zCancelLandings.length,
+          zCancelSuccesses: zCancelLandings.filter(
+            (l) => l.outcome === "z-cancelled",
+          ).length,
+        }
+      : {}),
     microStats,
   };
 }

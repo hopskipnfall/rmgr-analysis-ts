@@ -25,6 +25,7 @@ import {
   type VerdictSpan,
 } from "./recoveryVerdicts.js";
 import type { RecoveryVerdict } from "./recoveryHeuristics.js";
+import { perReplay } from "./perReplay.js";
 
 export type SituationCategory =
   | "hopeless" // entryVerdict === "dead"
@@ -37,6 +38,8 @@ export interface ClassifiedSituation {
   readonly enteredFrameIndex: number;
   readonly resolutionFrameIndex: number;
   readonly resolutionKind: "recovery-success" | "recovery-failure";
+  /** The match ended in the middle of it with neither player losing a stock. */
+  readonly unresolved?: true;
 
   /** The verdict at the situation's opening trigger (hitstun-exit). null if unclassified. */
   readonly entryVerdict: RecoveryVerdict | null;
@@ -277,21 +280,9 @@ function recoveringPlayerDamageGained(
  * Memoized per replay (matchView.ts calls this from renderStatsPanel, which re-runs on every
  * perspective-port toggle, not just on load).
  */
-const classifiedSituationsCache = new WeakMap<Replay, ClassifiedSituation[]>();
+export const computeClassifiedSituations = perReplay(classifySituations);
 
-export function computeClassifiedSituations(
-  replay: Replay,
-): ClassifiedSituation[] {
-  const cached = classifiedSituationsCache.get(replay);
-  if (cached) return cached;
-  const result = computeClassifiedSituationsUncached(replay);
-  classifiedSituationsCache.set(replay, result);
-  return result;
-}
-
-function computeClassifiedSituationsUncached(
-  replay: Replay,
-): ClassifiedSituation[] {
+function classifySituations(replay: Replay): ClassifiedSituation[] {
   const edgeGuardEvents = computeEdgeGuardEvents(replay);
   if (edgeGuardEvents.length === 0) return [];
 
@@ -471,6 +462,7 @@ function computeClassifiedSituationsUncached(
       possibleAccidentalSave,
       damageDealtByGuarder,
       edgeGuarderWasHit,
+      ...(resolution.unresolved ? { unresolved: true as const } : {}),
     });
   }
 
@@ -594,12 +586,16 @@ export type EdgeGuardEffectivenessTier =
   | "no-damage"
   | "missed-ledge-hog"
   | "accidental-save"
-  /** "hopeless" situation that resolved normally -- nothing was being tested, no tier applies. */
+  /**
+   * "hopeless" situation that resolved normally -- nothing was being tested, no tier applies.
+   * Also a situation the end of the match cut off.
+   */
   | "unscored";
 
 export function edgeGuardEffectivenessTier(
   situation: ClassifiedSituation,
 ): EdgeGuardEffectivenessTier {
+  if (situation.unresolved) return "unscored";
   if (situation.missedLedgeHogOpportunity) return "missed-ledge-hog";
   if (situation.possibleAccidentalSave) return "accidental-save";
   if (situation.category === "hopeless") return "unscored";

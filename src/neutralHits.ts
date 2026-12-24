@@ -31,6 +31,8 @@ import {
   type NeutralMoveId,
 } from "./neutralMoves.js";
 import { stageGeometry, supportsNeutralAnalysis } from "./stageGeometry.js";
+import { lastStockLossUnrecorded, lostLastStock } from "./matchEnd.js";
+import { perReplay } from "./perReplay.js";
 
 const PORTS: readonly PortIndex[] = [0, 1, 2, 3];
 
@@ -117,6 +119,9 @@ export interface NeutralHitEvent {
    * totalHitsLanded. */
   readonly preSituationHits?: number;
   readonly situationHits?: number;
+  /** Each player's damage just before the opening hit. */
+  readonly attackerStartDamage: number;
+  readonly victimStartDamage: number;
   readonly totalDamageDealt?: number;
   readonly damageTakenDuringAdvantage?: number;
   readonly convertedToEdgeGuard?: boolean;
@@ -1808,7 +1813,9 @@ export function classifyNeutralOpening(
  * Tracks end-to-end advantage chains from first contact through follow-up hits,
  * situation conversions (offstage edge guard, ledge trap), and neutral reset (60F mutual actionable).
  */
-export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
+export const computeNeutralHitEvents = perReplay(findNeutralHitEvents);
+
+function findNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
   const events: NeutralHitEvent[] = [];
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return events;
@@ -2005,6 +2012,8 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
       winnerPort,
       totalHitsLanded: attIsA ? item.totalHitsA : item.totalHitsB,
       ...splitHitsBySituation(item, attIsA),
+      attackerStartDamage: attIsA ? item.damageAtEntryA : item.damageAtEntryB,
+      victimStartDamage: attIsA ? item.damageAtEntryB : item.damageAtEntryA,
       totalDamageDealt: attIsA ? totalDamageA : totalDamageB,
       damageTakenDuringAdvantage: attIsA ? totalDamageB : totalDamageA,
       convertedToEdgeGuard: item.convertedToEdgeGuard,
@@ -2399,9 +2408,7 @@ export function computeNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
     const totalDamageB = Math.max(0, postADamage - active.damageAtEntryA);
     const damageAttDealt = att === portA ? totalDamageA : totalDamageB;
     const damageVicDealt = att === portA ? totalDamageB : totalDamageA;
-    const isKO: boolean = Boolean(
-      replay.matchResult && replay.matchResult.placements[vic] === -1,
-    );
+    const isKO = lostLastStock(replay, vic);
 
     if (active.winnerPort === null) {
       if (damageAttDealt > damageVicDealt) {
@@ -2537,6 +2544,7 @@ export function computeNeutralHitsStats(
       }
       lastStocks = post.stocksRemaining;
     }
+    if (lastStockLossUnrecorded(replay, opp)) stocksTaken++;
   }
 
   const totalHitsLanded = openingsLanded.length;

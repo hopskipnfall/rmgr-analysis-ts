@@ -85,6 +85,47 @@ export function classifyMatchFrames(
   return result;
 }
 
+/** A stretch of the match in which who had the advantage did not change. */
+export interface AdvantageSpan {
+  /** Indices into `replay.frames`, both inclusive. */
+  readonly startFrameIndex: number;
+  readonly endFrameIndex: number;
+  /** Who had the advantage, or null in neutral. */
+  readonly advantagePort: PortIndex | null;
+}
+
+/**
+ * The whole match as back-to-back stretches of neutral and of one player's advantage: an opening
+ * and what followed it, an edge guard, or a ledge trap. Where those overlap, the opening decides,
+ * then the edge guard. Frames without data for both players are left out. Empty unless the match
+ * is 1v1 on a stage with neutral analysis.
+ */
+export function computeAdvantageTimeline(replay: Replay): AdvantageSpan[] {
+  const [first, second] = getSeatedPorts(replay) as PortIndex[];
+  if (first === undefined || second === undefined) return [];
+  const spans: {
+    startFrameIndex: number;
+    endFrameIndex: number;
+    advantagePort: PortIndex | null;
+  }[] = [];
+  classifyMatchFrames(replay, first, second).forEach((state, i) => {
+    if (state === "other" || state === "unanalyzed") return;
+    const advantagePort =
+      state === "advantage" ? first : state === "disadvantage" ? second : null;
+    const span = spans[spans.length - 1];
+    if (
+      span &&
+      span.advantagePort === advantagePort &&
+      span.endFrameIndex === i - 1
+    ) {
+      span.endFrameIndex = i;
+    } else {
+      spans.push({ startFrameIndex: i, endFrameIndex: i, advantagePort });
+    }
+  });
+  return spans;
+}
+
 /** A frame at which one side lost a stock, for the timeline's vertical stock-loss markers. */
 export interface StockLossMarker {
   readonly frameIndex: number;

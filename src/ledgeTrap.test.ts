@@ -222,7 +222,11 @@ describe("Ledge Trap & Getup analysis", () => {
       ),
     );
 
-    const replay = makeMockReplay(frames);
+    // The throw takes the last stock.
+    const replay = {
+      ...makeMockReplay(frames),
+      matchResult: { placements: [-1, 0, -1, -1] },
+    } as unknown as Replay;
     const events = computeLedgeTrapEvents(replay);
 
     expect(events.length).toBe(2);

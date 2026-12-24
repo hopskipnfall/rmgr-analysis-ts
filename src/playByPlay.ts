@@ -4,6 +4,13 @@ import {
   type Replay,
 } from "@hopskipnfall/rmgr";
 import {
+  computeAerialLandings,
+  hasTimedZCancel,
+  supportsAerialLandings,
+  type AerialLanding,
+} from "./aerialLandings.js";
+import { ANALYSIS_VERSION } from "./analysisVersion.js";
+import {
   computeClassifiedSituations,
   type SituationCategory,
 } from "./classifiedSituations.js";
@@ -20,10 +27,14 @@ import {
   isVanillaSmash64,
   type DesyncAssessment,
 } from "./desyncHeuristic.js";
-import { traceEdgeGuardEvents } from "./edgeGuard.js";
 import { computeRawCountersForPort, type RawCounters } from "./gameStats.js";
-import { traceLedgeTrapEvents } from "./ledgeTrap.js";
-import { findStockLossFrames } from "./matchTimeline.js";
+import { computeLedgeTrapEvents } from "./ledgeTrap.js";
+import { lastStockLossUnrecorded } from "./matchEnd.js";
+import {
+  computeAdvantageTimeline,
+  findStockLossFrames,
+  type AdvantageSpan,
+} from "./matchTimeline.js";
 import {
   computeNeutralHitEvents,
   type NeutralHitEvent,
@@ -36,10 +47,15 @@ import { supportsNeutralAnalysis } from "./stageGeometry.js";
 
 /** Why a part of the analysis does not apply to a match. */
 export type UnsupportedReason =
-  "not-1v1" | "stage" | "fighter" | "game" | "too-short";
+  "not-1v1" | "stage" | "fighter" | "game" | "settings" | "too-short";
 
 export type PartSupport =
   | { readonly supported: true }
+  | { readonly supported: false; readonly reason: UnsupportedReason };
+
+/** Whether a part applies, and to which players, by the fighter they use. */
+export type FighterSupport =
+  | { readonly supported: true; readonly ports: readonly PortIndex[] }
   | { readonly supported: false; readonly reason: UnsupportedReason };
 
 export interface MatchSupport {
@@ -53,9 +69,10 @@ export interface MatchSupport {
   /** The desync check is validated only for Smash 64 itself, 1v1, 30 s or longer. */
   readonly desync: PartSupport;
   /** The reachability verdicts on edge guards, for the recovering fighters in `ports`. */
-  readonly recoveryVerdicts:
-    | { readonly supported: true; readonly ports: readonly PortIndex[] }
-    | { readonly supported: false; readonly reason: UnsupportedReason };
+  readonly recoveryVerdicts: FighterSupport;
+  /** Aerial landings and the Z-cancel counters, for the fighters in `ports`. */
+  readonly aerialLandings: FighterSupport;
+  readonly timeline: PartSupport;
 }
 
 interface EventSpan {
@@ -150,13 +167,20 @@ export interface ComboGapPlay extends EventSpan {
   readonly anchorFacingRight: boolean;
 }
 
+/** A landing in the middle of an aerial. */
+export interface AerialLandingPlay
+  extends EventSpan, Omit<AerialLanding, "frameIndex" | "endFrameIndex"> {
+  readonly kind: "aerial-landing";
+}
+
 export type PlayEvent =
   | NeutralHitPlay
   | ComboPlay
   | EdgeGuardPlay
   | LedgeTrapPlay
   | StockLossPlay
-  | ComboGapPlay;
+  | ComboGapPlay
+  | AerialLandingPlay;
 
 /** The counters that need a stage with neutral analysis. */
 const STAGE_COUNTERS = [
@@ -190,9 +214,13 @@ export type PortStats = Omit<RawCounters, StageCounter> &
   Partial<Pick<RawCounters, StageCounter>>;
 
 export interface MatchAnalysis {
+  /** `ANALYSIS_VERSION` of the library that made this. */
+  readonly analysisVersion: number;
   readonly supported: MatchSupport;
   /** Sorted by `startFrameIndex`. */
   readonly events: readonly PlayEvent[];
+  /** Who had the advantage, over the whole match. Absent without neutral analysis. */
+  readonly timeline?: readonly AdvantageSpan[];
   /** Absent unless the match is 1v1. */
   readonly stats?: Partial<Record<PortIndex, PortStats>>;
   /** Whether the replay seems to have drifted from the original game. */
@@ -225,6 +253,9 @@ function matchSupport(replay: Replay): MatchSupport {
   const verdictPorts = seated.filter((port) =>
     SUPPORTED_CHARACTERS.has(replay.matchSettings?.characterId[port] ?? -1),
   );
+  const landingPorts = seated.filter((port) =>
+    supportsAerialLandings(replay, port),
+  );
   return {
     neutralHits: staged,
     edgeGuards: staged,
@@ -245,6 +276,14 @@ function matchSupport(replay: Replay): MatchSupport {
       : verdictPorts.length > 0
         ? { supported: true, ports: verdictPorts }
         : no("fighter"),
+    aerialLandings: !oneOnOne
+      ? no("not-1v1")
+      : !hasTimedZCancel(replay)
+        ? no("settings")
+        : landingPorts.length > 0
+          ? { supported: true, ports: landingPorts }
+          : no("fighter"),
+    timeline: staged,
   };
 }
 
@@ -283,23 +322,9 @@ function comboPlays(replay: Replay): ComboPlay[] {
   }));
 }
 
-/**
- * Whether the match ended with this port losing its last stock. The recording stops at that
- * moment, before the stock count or the action state shows it, so only the match result tells.
- */
-function lostLastStock(replay: Replay, port: PortIndex): boolean {
-  return replay.matchResult?.placements[port] === -1;
-}
-
 function edgeGuardPlays(replay: Replay): EdgeGuardPlay[] {
-  const { openAtEnd } = traceEdgeGuardEvents(replay);
-  const situations = computeClassifiedSituations(replay);
-  return situations.map((s, i) => {
-    const unresolved =
-      openAtEnd &&
-      i === situations.length - 1 &&
-      !lostLastStock(replay, s.recoveringPort) &&
-      !lostLastStock(replay, s.edgeGuardingPort);
+  return computeClassifiedSituations(replay).map((s) => {
+    const { unresolved } = s;
     const verdict = (v: RecoveryVerdict | null) =>
       v === null || v === "not-implemented" ? undefined : v;
     return {
@@ -322,24 +347,18 @@ function edgeGuardPlays(replay: Replay): EdgeGuardPlay[] {
 }
 
 function ledgeTrapPlays(replay: Replay): LedgeTrapPlay[] {
-  const { events, openAtEnd } = traceLedgeTrapEvents(replay);
+  const events = computeLedgeTrapEvents(replay);
   const plays: LedgeTrapPlay[] = [];
   // Entries and resolutions strictly alternate: one situation is open at a time.
   for (let i = 0; i + 1 < events.length; i += 2) {
     const entered = events[i]!;
     const resolution = events[i + 1]!;
     const { ledgePort, trapPort } = entered;
-    let outcome: LedgeTrapPlay["outcome"] =
-      resolution.kind === "ledge-getup-success"
+    const outcome: LedgeTrapPlay["outcome"] = resolution.unresolved
+      ? "unresolved"
+      : resolution.kind === "ledge-getup-success"
         ? "getup-success"
         : "getup-failure";
-    if (openAtEnd && i + 2 === events.length) {
-      outcome = lostLastStock(replay, ledgePort)
-        ? "getup-failure"
-        : lostLastStock(replay, trapPort)
-          ? "getup-success"
-          : "unresolved";
-    }
     plays.push({
       kind: "ledge-trap",
       startFrameIndex: entered.frameIndex,
@@ -366,11 +385,8 @@ function stockLossPlays(replay: Replay): StockLossPlay[] {
     opponentPort: port === first ? second : first,
   });
   const lastFrameIndex = replay.frames.length - 1;
-  const lastStocks = [first, second].filter(
-    (port) =>
-      lostLastStock(replay, port) &&
-      // Still the last stock on the last frame: its loss was not recorded.
-      replay.frames[lastFrameIndex]?.ports[port]?.state?.stocksRemaining === 0,
+  const lastStocks = [first, second].filter((port) =>
+    lastStockLossUnrecorded(replay, port),
   );
   return [
     ...findStockLossFrames(replay, first, second).map((marker) =>
@@ -404,6 +420,17 @@ function comboGapPlays(replay: Replay): ComboGapPlay[] {
   return [...combo.map(play("combo")), ...roll.map(play("roll"))];
 }
 
+function aerialLandingPlays(replay: Replay): AerialLandingPlay[] {
+  return computeAerialLandings(replay).map(
+    ({ frameIndex, endFrameIndex, ...landing }) => ({
+      kind: "aerial-landing",
+      startFrameIndex: frameIndex,
+      endFrameIndex,
+      ...landing,
+    }),
+  );
+}
+
 function matchStats(replay: Replay): Partial<Record<PortIndex, PortStats>> {
   const onStage = supportsNeutralAnalysis(replay.matchSettings?.stageId);
   const stats: Partial<Record<PortIndex, PortStats>> = {};
@@ -435,10 +462,15 @@ export function analyzeMatch(replay: Replay): MatchAnalysis {
     ...(supported.ledgeTraps.supported ? ledgeTrapPlays(replay) : []),
     ...(supported.stockLosses.supported ? stockLossPlays(replay) : []),
     ...(supported.comboGaps.supported ? comboGapPlays(replay) : []),
+    ...(supported.aerialLandings.supported ? aerialLandingPlays(replay) : []),
   ].sort((a, b) => a.startFrameIndex - b.startFrameIndex);
   return plain({
+    analysisVersion: ANALYSIS_VERSION,
     supported,
     events,
+    timeline: supported.timeline.supported
+      ? computeAdvantageTimeline(replay)
+      : undefined,
     stats: supported.stats.supported ? matchStats(replay) : undefined,
     desync: desyncResult(replay),
   });

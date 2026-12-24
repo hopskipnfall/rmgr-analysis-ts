@@ -1,5 +1,6 @@
 /** The library's public API. Apps import from here only. */
 export * from "./actionStates.js";
+export * from "./aerialLandings.js";
 export * from "./angelInvincibility.js";
 export * from "./attacks.js";
 export * from "./bombEvents.js";
@@ -16,6 +17,7 @@ export * from "./edgeGuard.js";
 export * from "./edgeGuardSituations.js";
 export * from "./eggEvents.js";
 export * from "./gameStats.js";
+export { ANALYSIS_VERSION } from "./analysisVersion.js";
 export * from "./heldItems.js";
 export * from "./ledgeGrab.js";
 export * from "./ledgeGrabRange.js";
