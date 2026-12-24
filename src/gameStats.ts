@@ -15,6 +15,11 @@ import {
   computeAngelInvincibilityStats,
 } from "./angelInvincibility.js";
 import {
+  attackDistribution,
+  computeAttacks,
+  type AttackDistribution,
+} from "./attackLog.js";
+import {
   computeAerialLandings,
   hasTimedZCancel,
   supportsAerialLandings,
@@ -88,6 +93,9 @@ export interface RawCounters {
    */
   zCancelAttempts?: number;
   zCancelSuccesses?: number;
+
+  /** Attacks this port threw, by what they were used for. */
+  attacks?: AttackDistribution;
 
   /**
    * Granular/secondary stats not shown as top-level numbers yet - see microStats.ts. Tracked so
@@ -249,6 +257,7 @@ export function computeRawCountersForPort(
           ).length,
         }
       : {}),
+    attacks: attackDistribution(computeAttacks(replay), port),
     microStats,
   };
 }

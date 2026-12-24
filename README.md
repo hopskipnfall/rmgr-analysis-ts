@@ -14,11 +14,8 @@ itself and the replay parser, and the linter keeps it that way.
 
 ## Install
 
-Not on npm yet. For now, clone this repository, then:
-
 ```bash
-npm install
-npm run build
+npm install @hopskipnfall/rmgr-analysis @hopskipnfall/rmgr
 ```
 
 ## Calling it
@@ -27,7 +24,8 @@ npm run build
 import { analyzeMatch, readReplay } from "@hopskipnfall/rmgr-analysis";
 
 const replay = await readReplay(bytes); // parses the .rmgr file
-const { supported, events, timeline, stats, desync } = analyzeMatch(replay);
+const { supported, events, attacks, timeline, stats, desync } =
+  analyzeMatch(replay);
 ```
 
 Use `readReplay` rather than the parser's `parseReplay`: it counts combos the way Smash Remix does
@@ -39,6 +37,7 @@ The result is plain data that survives `JSON.stringify` unchanged.
   `"not-1v1"`, `"stage"`, `"fighter"`, `"game"`, `"settings"` or `"too-short"`. A part that does not apply is left
   out of the result.
 - `events` is one list of everything that happened, sorted by `startFrameIndex`.
+- `attacks` is every attack thrown, with what came of it and what it was used for.
 - `timeline` divides the match into stretches of neutral and of one player's advantage.
 - `stats` holds each port's counters for the game.
 - `desync` says whether the replay seems to have drifted from the game as it was played (see
@@ -227,6 +226,58 @@ and most others only do while the attack is out. Jigglypuff's down air never cou
 since players leave it uncancelled on purpose for its landing hit. The rate is
 `zCancelSuccesses / zCancelAttempts` in `stats`.
 
+## Attacks
+
+`attacks` has one entry for every attack either player threw, whiffs included, so any distribution
+of moves can be counted from it.
+
+```json
+{
+  "port": 0,
+  "opponentPort": 1,
+  "move": "bair",
+  "startFrameIndex": 397,
+  "endFrameIndex": 421,
+  "airborne": true,
+  "distance": 612,
+  "advantagePort": null,
+  "result": "hit",
+  "hitCount": 1,
+  "firstHitFrameIndex": 407,
+  "damageDealt": 16,
+  "opponentDamage": 84,
+  "roles": ["neutral", "finisher"],
+  "comboPosition": 1,
+  "finish": "kill"
+}
+```
+
+`distance` (world units) and `advantagePort` are from the moment it began. `result` is `"hit"`,
+`"shielded"` or `"whiff"`; an attack that was interrupted before it touched anything is a whiff.
+`roles` says what it was used for. An attack can have more than one role, or none:
+
+| Role         | Meaning                                                                           |
+| ------------ | --------------------------------------------------------------------------------- |
+| `"neutral"`  | Thrown while nobody had the advantage and the opponent was in play                |
+| `"combo"`    | Hit an opponent who was already being comboed, and was not the finisher           |
+| `"finisher"` | Killed outright, or left the opponent unable to get back even with the ledge free |
+
+`finish` tells the two kinds of finisher apart: `"kill"` or `"no-return"`. A death the opponent
+could have avoided, such as to a ledge hog, has no finisher.
+
+`stats[port].attacks` counts each player's moves by role, with `other` for attacks that have none:
+missed edge guards, attacks thrown while losing, and so on. `attackDistribution` does the same for
+any list of attacks, such as those from many matches.
+
+Some things to know:
+
+- Throws are attacks of their own, apart from the grab. A jab string is one attack.
+- Charging a shot or a punch, PSI Magnet and catching the boomerang are not attacks.
+- `"no-return"` needs a recovery verdict of `"dead"`, so it is missing on other stages and for other
+  fighters. It is also never given against Captain Falcon: the verdicts do not model him riding the
+  underside of the stage, so they never call him dead.
+- The specials of fighters only Smash Remix has are not included.
+
 ## Timeline
 
 ```json
@@ -277,6 +328,7 @@ its `outcome` is `"unresolved"` and `stats` leaves it out.
 | Neutral hits, edge guards, ledge traps | 1v1 on a stage with Dream Land's ground                  |
 | Reachability verdicts                  | The above, and the recovering fighter is one of the 12   |
 | Aerial landings and Z-cancels          | 1v1, one of the 12 fighters, Z-cancelling left to timing |
+| Attacks                                | 1v1; `"neutral"` and `advantagePort` need the stage too  |
 | Timeline                               | Same as neutral hits                                     |
 | `stats`                                | 1v1; the counters that need the stage are left out       |
 | `desync`                               | Smash 64 (not Remix or 19XX), 1v1, at least 30 seconds   |

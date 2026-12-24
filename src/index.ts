@@ -2,6 +2,7 @@
 export * from "./actionStates.js";
 export * from "./aerialLandings.js";
 export * from "./angelInvincibility.js";
+export * from "./attackLog.js";
 export * from "./attacks.js";
 export * from "./bombEvents.js";
 export * from "./characterMeta.js";

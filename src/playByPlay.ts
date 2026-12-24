@@ -9,6 +9,7 @@ import {
   supportsAerialLandings,
   type AerialLanding,
 } from "./aerialLandings.js";
+import { computeAttacks, type Attack } from "./attackLog.js";
 import { ANALYSIS_VERSION } from "./analysisVersion.js";
 import {
   computeClassifiedSituations,
@@ -78,6 +79,8 @@ export interface MatchSupport {
   readonly recoveryVerdicts: FighterSupport;
   /** Aerial landings and the Z-cancel counters, for the fighters in `ports`. */
   readonly aerialLandings: FighterSupport;
+  /** `attacks`. What needs the timeline is left out of them on other stages. */
+  readonly attacks: PartSupport;
   readonly timeline: PartSupport;
 }
 
@@ -262,6 +265,8 @@ export interface MatchAnalysis {
   readonly supported: MatchSupport;
   /** Sorted by `startFrameIndex`. */
   readonly events: readonly PlayEvent[];
+  /** Every attack thrown, sorted by `startFrameIndex`. Absent unless the match is 1v1. */
+  readonly attacks?: readonly Attack[];
   /** Who had the advantage, over the whole match. Absent without neutral analysis. */
   readonly timeline?: readonly AdvantageSpan[];
   /** Absent unless the match is 1v1. */
@@ -328,6 +333,7 @@ function matchSupport(replay: Replay): MatchSupport {
         : landingPorts.length > 0
           ? { supported: true, ports: landingPorts }
           : no(UnsupportedReason.Fighter),
+    attacks: anyMatch,
     timeline: staged,
   };
 }
@@ -516,6 +522,7 @@ export function analyzeMatch(replay: Replay): MatchAnalysis {
     analysisVersion: ANALYSIS_VERSION,
     supported,
     events,
+    attacks: supported.attacks.supported ? computeAttacks(replay) : undefined,
     timeline: supported.timeline.supported
       ? computeAdvantageTimeline(replay)
       : undefined,
