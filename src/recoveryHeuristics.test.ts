@@ -791,10 +791,9 @@ describe("Captain Falcon: Falcon Dive", () => {
     expect(classify(0x28, 6969, 41, -30, 96, 0, 0x18, -1)).toBe(
       "reaches-stage",
     );
-    // Out-of-reach Falcon positions still return "not-implemented" until underside
-    // cliff-wall collision lands for Captain Falcon:
+    // Too far out for either move:
     expect(classify(CHAR_FALCON, 6686.6, 58.2, -3.0, -66.0, 0, 0x39, 1)).toBe(
-      "not-implemented",
+      "dead",
     );
   });
 
@@ -808,8 +807,6 @@ describe("Captain Falcon: Falcon Dive", () => {
   });
 
   it("is monotonic and not trivially always-true/always-false along an x sweep", () => {
-    // "dead" and "not-implemented" are both "no confirmed path" here while
-    // Falcon's dead verdict remains gated on underside cliff-wall collision.
     for (const y of [-1000, 0, 1000]) {
       let sawReachable = false;
       let sawUnreachable = false;
@@ -817,7 +814,7 @@ describe("Captain Falcon: Falcon Dive", () => {
       let seenUnreachable = false;
       for (let x = 2500; x <= 9000; x += 250) {
         const verdict = classify(CHAR_FALCON, x, y, 0, 0, 0, 0x39, 1);
-        if (verdict === "dead" || verdict === "not-implemented") {
+        if (verdict === "dead") {
           seenUnreachable = true;
           sawUnreachable = true;
         } else if (

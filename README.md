@@ -274,8 +274,7 @@ Some things to know:
 - Throws are attacks of their own, apart from the grab. A jab string is one attack.
 - Charging a shot or a punch, PSI Magnet and catching the boomerang are not attacks.
 - `"no-return"` needs a recovery verdict of `"dead"`, so it is missing on other stages and for other
-  fighters. It is also never given against Captain Falcon: the verdicts do not model him riding the
-  underside of the stage, so they never call him dead.
+  fighters.
 - The specials of fighters only Smash Remix has are not included.
 
 ## Timeline
@@ -343,7 +342,7 @@ list includes them, with `category: "hopeless"`.
 ## Adding a stage or a fighter
 
 A stage: `stageData.ts` holds every stage's collision and blast zone, generated from the game by
-rmgr-viewer's `scripts/extractStageGeometry.ts`. `stageGeometry.ts` decides which of them count as Dream Land
+`scripts/extractStageGeometry.ts`. `stageGeometry.ts` decides which of them count as Dream Land
 (`hasDreamLandLayout`, `hasDreamLandGround`). A stage of a different shape also needs its own
 danger zone (`edgeGuard.ts`), opening zones (`neutralHits.ts`) and recovery physics
 (`recoveryHeuristics.ts`).
