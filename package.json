@@ -1,0 +1,66 @@
+{
+  "name": "@hopskipnfall/rmgr-analysis",
+  "version": "0.1.0",
+  "description": "Turns an .rmgr replay into a play-by-play, stats and recovery verdicts",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "test": "vitest run --testTimeout 30000",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepublishOnly": "npm run build && npm run typecheck && npm test && npm run lint && npm run format:check"
+  },
+  "keywords": [
+    "rmgr",
+    "rmg-k",
+    "smash64",
+    "smash-remix",
+    "replay",
+    "analysis"
+  ],
+  "peerDependencies": {
+    "@hopskipnfall/rmgr": "^2.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@hopskipnfall/rmgr": "^2.2.0",
+    "@types/node": "^22.9.0",
+    "eslint": "^10.9.1",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "3.9.6",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.68.0",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/hopskipnfall/rmgr-analysis-ts#readme",
+  "bugs": {
+    "url": "https://github.com/hopskipnfall/rmgr-analysis-ts/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hopskipnfall/rmgr-analysis-ts.git"
+  }
+}

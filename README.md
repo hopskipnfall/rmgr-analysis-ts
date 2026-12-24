@@ -1,15 +1,30 @@
-# smash-analysis
+# `@hopskipnfall/rmgr-analysis`
 
 Game analysis for Smash 64 replays. It takes a `Replay` from `@hopskipnfall/rmgr` and works out
 what happened in the match. It has no drawing, colours, display text or storage.
 
-Import from `src/index.js` only. The library imports nothing but itself and the replay parser; the
-linter enforces both rules.
+It was built for [rmgr-viewer](https://github.com/hopskipnfall/rmgr-viewer). It imports nothing but
+itself and the replay parser, and the linter keeps it that way.
+
+> This is an unofficial, fan-made project and is not affiliated with, endorsed by, or sponsored by
+> Nintendo. "Super Smash Bros." and other referenced trademarks are the property of their respective
+> owners.
+
+> **Early version.** Names and results can still change between releases.
+
+## Install
+
+Not on npm yet. For now, clone this repository, then:
+
+```bash
+npm install
+npm run build
+```
 
 ## Calling it
 
 ```ts
-import { analyzeMatch, readReplay } from "./src/index.js";
+import { analyzeMatch, readReplay } from "@hopskipnfall/rmgr-analysis";
 
 const replay = await readReplay(bytes); // parses the .rmgr file
 const { supported, events, stats, desync } = analyzeMatch(replay);
@@ -212,7 +227,7 @@ list includes them, with `category: "hopeless"`.
 ## Adding a stage or a fighter
 
 A stage: `stageData.ts` holds every stage's collision and blast zone, generated from the game by
-`scripts/extractStageGeometry.ts`. `stageGeometry.ts` decides which of them count as Dream Land
+rmgr-viewer's `scripts/extractStageGeometry.ts`. `stageGeometry.ts` decides which of them count as Dream Land
 (`hasDreamLandLayout`, `hasDreamLandGround`). A stage of a different shape also needs its own
 danger zone (`edgeGuard.ts`), opening zones (`neutralHits.ts`) and recovery physics
 (`recoveryHeuristics.ts`).
@@ -223,4 +238,8 @@ their size to `characterSizes.ts`, their ledge reach to `ledgeGrabRange.ts`, and
 
 ## Tests
 
-`npm test` runs them; `npm run typecheck` checks the library without browser types.
+`npm test` runs them, partly on the sample replays in `fixtures/replays`.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

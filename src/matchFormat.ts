@@ -4,7 +4,7 @@ import {
   getSeatedPorts,
   type Replay,
 } from "@hopskipnfall/rmgr";
-import { DREAM_LAND_STAGE_ID } from "./stageGeometry";
+import { DREAM_LAND_STAGE_ID } from "./stageGeometry.js";
 export type Rules = "J" | "U" | "Other" | "Unknown";
 // Vanilla and 19XX have no Remix toggles. Zeroes in those fields do
 // not establish U rules, and original roster slots are shared by both ROMs.

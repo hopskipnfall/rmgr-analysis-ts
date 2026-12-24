@@ -206,7 +206,7 @@ function withOriginalMeter(replay: Replay): Replay {
 
 describe("improveComboMeter on Smash Remix recordings stripped of their meter", () => {
   it("gets back the count Smash Remix recorded for every hit", async () => {
-    const dir = resolve(import.meta.dirname, "../../../public/replays");
+    const dir = resolve(import.meta.dirname, "../fixtures/replays");
     let landed = 0;
     let strippedWrong = 0;
     const wrong: string[] = [];

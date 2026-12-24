@@ -1,7 +1,7 @@
 import { CharacterId, GoodName, type Replay } from "@hopskipnfall/rmgr";
 import { expect, it } from "vitest";
-import { DREAM_LAND_STAGE_ID } from "./stageGeometry";
-import { formatFor, replayFormat } from "./matchFormat";
+import { DREAM_LAND_STAGE_ID } from "./stageGeometry.js";
+import { formatFor, replayFormat } from "./matchFormat.js";
 
 const japanese = [CharacterId.YoshiJP, CharacterId.DKJP];
 const original = [CharacterId.Yoshi, CharacterId.DonkeyKong];

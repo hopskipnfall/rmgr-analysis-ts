@@ -315,7 +315,7 @@ describe("analyzeMatch support", () => {
   });
 });
 
-const replayDir = resolve(import.meta.dirname, "../../../public/replays");
+const replayDir = resolve(import.meta.dirname, "../fixtures/replays");
 
 describe("analyzeMatch on the bundled replays", () => {
   it("agrees with the functions it is built from and survives JSON", async () => {
