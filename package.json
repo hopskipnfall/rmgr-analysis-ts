@@ -1,6 +1,6 @@
 {
   "name": "@hopskipnfall/rmgr-analysis",
-  "version": "0.1.1",
+  "version": "0.0.0-development",
   "description": "Turns an .rmgr replay into a play-by-play, stats and recovery verdicts",
   "type": "module",
   "sideEffects": false,
