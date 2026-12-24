@@ -12,8 +12,10 @@ import { classify, SUPPORTED_CHARACTERS } from "./recoveryHeuristics.js";
 import {
   computeClassifiedSituations,
   edgeGuardEffectivenessTier,
-  type EdgeGuardEffectivenessTier,
+  EdgeGuardEffectivenessTier,
 } from "./classifiedSituations.js";
+import { RecoveryVerdict } from "./recoveryHeuristics.js";
+import { EdgeGuardEventKind } from "./edgeGuard.js";
 
 export interface RecoveryTrajectoryPoint {
   readonly relFrame: number;
@@ -77,7 +79,7 @@ export function findEdgeGuardSituations(
   } | null = null;
 
   for (const event of events) {
-    if (event.kind === "situation-entered") {
+    if (event.kind === EdgeGuardEventKind.SituationEntered) {
       // We are analyzing situations where the opponent is recovering and we are edge-guarding
       if (
         event.recoveringPort === recoveringPort &&
@@ -90,8 +92,8 @@ export function findEdgeGuardSituations(
         };
       }
     } else if (
-      (event.kind === "recovery-failure" ||
-        event.kind === "recovery-success") &&
+      (event.kind === EdgeGuardEventKind.RecoveryFailure ||
+        event.kind === EdgeGuardEventKind.RecoverySuccess) &&
       openSituation !== null
     ) {
       if (
@@ -123,7 +125,7 @@ export function findEdgeGuardSituations(
               recoveringState.facingDirection as 1 | -1,
               hasDreamLandLayout(replay.matchSettings?.stageId),
             );
-            if (entryVerdict === "dead") {
+            if (entryVerdict === RecoveryVerdict.Dead) {
               openSituation = null;
               continue;
             }
@@ -152,7 +154,9 @@ export function findEdgeGuardSituations(
           // recovery-failure means opponent died -> our edge guard SUCCEEDED
           // recovery-success means opponent survived -> our edge guard FAILED
           const outcome: "success" | "fail" =
-            event.kind === "recovery-failure" ? "success" : "fail";
+            event.kind === EdgeGuardEventKind.RecoveryFailure
+              ? "success"
+              : "fail";
 
           const classified = classifiedByEnteredFrame.get(
             openSituation.startFrameIndex,
@@ -160,8 +164,8 @@ export function findEdgeGuardSituations(
           const effectivenessTier: EdgeGuardEffectivenessTier = classified
             ? edgeGuardEffectivenessTier(classified)
             : outcome === "success"
-              ? "kill"
-              : "no-damage";
+              ? EdgeGuardEffectivenessTier.Kill
+              : EdgeGuardEffectivenessTier.NoDamage;
           const edgeGuarderWasHit = classified?.edgeGuarderWasHit ?? false;
 
           const endFrameIndex = Math.max(

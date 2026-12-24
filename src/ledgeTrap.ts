@@ -15,12 +15,18 @@ import {
 import { supportsNeutralAnalysis } from "./stageGeometry.js";
 import { lostLastStock } from "./matchEnd.js";
 import { perReplay } from "./perReplay.js";
+import { EdgeGuardEventKind } from "./edgeGuard.js";
 
 /** Number of consecutive safe grounded frames required on stage to count as a successful getup. */
 const LEDGE_GETUP_GROUNDED_FRAMES = 30;
 
+export const LedgeTrapEventKind = {
+  LedgeGetupEntered: "ledge-getup-entered",
+  LedgeGetupSuccess: "ledge-getup-success",
+  LedgeGetupFailure: "ledge-getup-failure",
+} as const;
 export type LedgeTrapEventKind =
-  "ledge-getup-entered" | "ledge-getup-success" | "ledge-getup-failure";
+  (typeof LedgeTrapEventKind)[keyof typeof LedgeTrapEventKind];
 
 export interface LedgeTrapEvent {
   readonly frame: number;
@@ -83,7 +89,7 @@ export function buildRecoveryMap(replay: Replay): (PortIndex | null)[] {
   for (let i = 0; i < replay.frames.length; i++) {
     while (eventIdx < events.length && events[eventIdx]!.frameIndex === i) {
       const ev = events[eventIdx]!;
-      if (ev.kind === "situation-entered") {
+      if (ev.kind === EdgeGuardEventKind.SituationEntered) {
         activePort = ev.recoveringPort;
       } else {
         map[i] = activePort;
@@ -162,7 +168,7 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "ledge-getup-failure",
+          kind: LedgeTrapEventKind.LedgeGetupFailure,
           ledgePort,
           trapPort,
           damageAtEntry,
@@ -177,7 +183,7 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "ledge-getup-success",
+          kind: LedgeTrapEventKind.LedgeGetupSuccess,
           ledgePort,
           trapPort,
           damageAtEntry,
@@ -196,7 +202,7 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "ledge-getup-failure",
+          kind: LedgeTrapEventKind.LedgeGetupFailure,
           ledgePort,
           trapPort,
           damageAtEntry,
@@ -218,7 +224,7 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "ledge-getup-success",
+          kind: LedgeTrapEventKind.LedgeGetupSuccess,
           ledgePort,
           trapPort,
           damageAtEntry,
@@ -240,7 +246,7 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
           events.push({
             frame: frameNumber,
             frameIndex: i,
-            kind: "ledge-getup-success",
+            kind: LedgeTrapEventKind.LedgeGetupSuccess,
             ledgePort,
             trapPort,
             damageAtEntry,
@@ -302,7 +308,7 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
     events.push({
       frame: frameNumber,
       frameIndex: i,
-      kind: "ledge-getup-entered",
+      kind: LedgeTrapEventKind.LedgeGetupEntered,
       ledgePort,
       trapPort,
       damageAtEntry,
@@ -322,8 +328,8 @@ function findLedgeTrapEvents(replay: Replay): LedgeTrapEvent[] {
         frameIndex: replay.frames.length - 1,
         kind:
           trapEliminated && !ledgeEliminated
-            ? "ledge-getup-success"
-            : "ledge-getup-failure",
+            ? LedgeTrapEventKind.LedgeGetupSuccess
+            : LedgeTrapEventKind.LedgeGetupFailure,
         ledgePort,
         trapPort,
         damageAtEntry: situation.damageAtEntry,
@@ -351,7 +357,7 @@ export function buildLedgeMap(replay: Replay): (PortIndex | null)[] {
   for (let i = 0; i < replay.frames.length; i++) {
     while (eventIdx < events.length && events[eventIdx]!.frameIndex === i) {
       const ev = events[eventIdx]!;
-      if (ev.kind === "ledge-getup-entered") {
+      if (ev.kind === LedgeTrapEventKind.LedgeGetupEntered) {
         activePort = ev.ledgePort;
       } else {
         map[i] = activePort;
@@ -390,7 +396,7 @@ export function computeLedgeTrapStats(
 
   for (const [i, ev] of events.entries()) {
     if (ev.unresolved || events[i + 1]?.unresolved) continue;
-    if (ev.kind === "ledge-getup-entered") {
+    if (ev.kind === LedgeTrapEventKind.LedgeGetupEntered) {
       if (ev.ledgePort === port) {
         ledgeGetupSituations++;
         if (ev.isUnder100) {
@@ -406,7 +412,7 @@ export function computeLedgeTrapStats(
           ledgeTrapOver100Situations++;
         }
       }
-    } else if (ev.kind === "ledge-getup-success") {
+    } else if (ev.kind === LedgeTrapEventKind.LedgeGetupSuccess) {
       if (ev.ledgePort === port) {
         ledgeGetupSuccesses++;
         if (ev.isUnder100) {
@@ -415,7 +421,7 @@ export function computeLedgeTrapStats(
           ledgeGetupOver100Successes++;
         }
       }
-    } else if (ev.kind === "ledge-getup-failure") {
+    } else if (ev.kind === LedgeTrapEventKind.LedgeGetupFailure) {
       if (ev.trapPort === port) {
         ledgeTrapSuccesses++;
         if (ev.isUnder100) {

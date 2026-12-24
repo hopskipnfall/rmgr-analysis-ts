@@ -8,7 +8,7 @@ import {
 import { isJigglypuffCharacter } from "./characterSpecials.js";
 import { isHitstunState } from "./edgeGuard.js";
 import { romRegion } from "./matchFormat.js";
-import { isMissedZCancelState, type NeutralMoveId } from "./neutralMoves.js";
+import { isMissedZCancelState, NeutralMoveId } from "./neutralMoves.js";
 import { perReplay } from "./perReplay.js";
 
 export type AerialMoveId = Extract<
@@ -23,8 +23,14 @@ export type AerialMoveId = Extract<
  * - "edge-cancelled": the landing animation began, but they slid off the edge out of it.
  * - "no-lag": the aerial had no landing lag at that moment, so there was nothing to cancel.
  */
+export const AerialLandingOutcome = {
+  ZCancelled: "z-cancelled",
+  Missed: "missed",
+  EdgeCancelled: "edge-cancelled",
+  NoLag: "no-lag",
+} as const;
 export type AerialLandingOutcome =
-  "z-cancelled" | "missed" | "edge-cancelled" | "no-lag";
+  (typeof AerialLandingOutcome)[keyof typeof AerialLandingOutcome];
 
 export interface AerialLanding {
   readonly port: PortIndex;
@@ -170,11 +176,11 @@ const TIMED_Z_CANCEL_SETTINGS = new Set([
 const SCRIPT_LEAD_FRAMES = 2;
 
 const AERIAL_MOVES: Readonly<Record<number, AerialMoveId>> = {
-  [ActionStateId.Nair]: "nair",
-  [ActionStateId.Fair]: "fair",
-  [ActionStateId.Bair]: "bair",
-  [ActionStateId.Uair]: "uair",
-  [ActionStateId.Dair]: "dair",
+  [ActionStateId.Nair]: NeutralMoveId.Nair,
+  [ActionStateId.Fair]: NeutralMoveId.Fair,
+  [ActionStateId.Bair]: NeutralMoveId.Bair,
+  [ActionStateId.Uair]: NeutralMoveId.Uair,
+  [ActionStateId.Dair]: NeutralMoveId.Dair,
 };
 
 /** Where the game puts a fighter who lands an aerial without its landing lag. */
@@ -265,13 +271,15 @@ function portLandings(replay: Replay, port: PortIndex): AerialLanding[] {
         !after.grounded &&
         !isHitstunState(after.actionStateId, after.hitstunCounter) &&
         !isCaptureState(after.actionStateId);
-      outcome = slidOff ? "edge-cancelled" : "missed";
+      outcome = slidOff
+        ? AerialLandingOutcome.EdgeCancelled
+        : AerialLandingOutcome.Missed;
     } else if (PLAIN_LANDING_STATES.has(now.actionStateId)) {
       const [from, to] = windows[move] ?? [0, 0];
       outcome =
         animationFrame >= from && animationFrame < to
-          ? "z-cancelled"
-          : "no-lag";
+          ? AerialLandingOutcome.ZCancelled
+          : AerialLandingOutcome.NoLag;
     } else {
       continue;
     }
@@ -283,8 +291,11 @@ function portLandings(replay: Replay, port: PortIndex): AerialLanding[] {
       outcome,
       lagFrames,
       countsForZCancelRate:
-        (outcome === "z-cancelled" || outcome === "missed") &&
-        !(move === "dair" && isJigglypuffCharacter(now.characterId)),
+        (outcome === AerialLandingOutcome.ZCancelled ||
+          outcome === AerialLandingOutcome.Missed) &&
+        !(
+          move === NeutralMoveId.Dair && isJigglypuffCharacter(now.characterId)
+        ),
     });
   }
   return landings;

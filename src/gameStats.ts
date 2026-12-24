@@ -27,6 +27,7 @@ import {
 import { computeKillCombos } from "./combos.js";
 import { computeMicroStats, type MicroStatCounts } from "./microStats.js";
 import type { NeutralMoveId } from "./neutralMoves.js";
+import { AerialLandingOutcome } from "./aerialLandings.js";
 
 /** Pooled per-reason opening counts, keyed by `NeutralOpeningReason`. */
 export type OpeningReasonCounts = Partial<Record<NeutralOpeningReason, number>>;
@@ -244,7 +245,7 @@ export function computeRawCountersForPort(
       ? {
           zCancelAttempts: zCancelLandings.length,
           zCancelSuccesses: zCancelLandings.filter(
-            (l) => l.outcome === "z-cancelled",
+            (l) => l.outcome === AerialLandingOutcome.ZCancelled,
           ).length,
         }
       : {}),

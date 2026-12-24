@@ -22,8 +22,13 @@ export function hasCharacterMeta(
   );
 }
 
+export const JigglypuffFThrowEventKind = {
+  FthrowEntered: "fthrow-entered",
+  FthrowSuccess: "fthrow-success",
+  FthrowFailure: "fthrow-failure",
+} as const;
 export type JigglypuffFThrowEventKind =
-  "fthrow-entered" | "fthrow-success" | "fthrow-failure";
+  (typeof JigglypuffFThrowEventKind)[keyof typeof JigglypuffFThrowEventKind];
 
 export interface JigglypuffFThrowEvent {
   readonly frame: number;
@@ -86,7 +91,7 @@ export function computeJigglypuffFThrowEvents(
         events.push({
           frame: f,
           frameIndex: f,
-          kind: "fthrow-entered",
+          kind: JigglypuffFThrowEventKind.FthrowEntered,
           puffPort,
           victimPort: oppPort,
         });
@@ -112,7 +117,7 @@ export function computeJigglypuffFThrowEvents(
           events.push({
             frame: f,
             frameIndex: f,
-            kind: "fthrow-success",
+            kind: JigglypuffFThrowEventKind.FthrowSuccess,
             puffPort,
             victimPort: oppPort,
             followupHits: oppPost.comboHitCount || 1,
@@ -127,7 +132,7 @@ export function computeJigglypuffFThrowEvents(
             events.push({
               frame: f,
               frameIndex: f,
-              kind: "fthrow-failure",
+              kind: JigglypuffFThrowEventKind.FthrowFailure,
               puffPort,
               victimPort: oppPort,
             });
@@ -143,7 +148,7 @@ export function computeJigglypuffFThrowEvents(
       events.push({
         frame: replay.frames.length - 1,
         frameIndex: replay.frames.length - 1,
-        kind: "fthrow-failure",
+        kind: JigglypuffFThrowEventKind.FthrowFailure,
         puffPort,
         victimPort: oppPort,
       });
@@ -159,13 +164,13 @@ export function computeJigglypuffFThrowStats(
 ): JigglypuffFThrowStats {
   const portEvents = events.filter((e) => e.puffPort === puffPort);
   const totalThrows = portEvents.filter(
-    (e) => e.kind === "fthrow-entered",
+    (e) => e.kind === JigglypuffFThrowEventKind.FthrowEntered,
   ).length;
   const followupSuccesses = portEvents.filter(
-    (e) => e.kind === "fthrow-success",
+    (e) => e.kind === JigglypuffFThrowEventKind.FthrowSuccess,
   ).length;
   const noFollowups = portEvents.filter(
-    (e) => e.kind === "fthrow-failure",
+    (e) => e.kind === JigglypuffFThrowEventKind.FthrowFailure,
   ).length;
 
   const resolved = followupSuccesses + noFollowups;
@@ -200,7 +205,7 @@ export function getJigglypuffFThrowSituations(
   let currentEntered: JigglypuffFThrowEvent | null = null;
 
   for (const ev of portEvents) {
-    if (ev.kind === "fthrow-entered") {
+    if (ev.kind === JigglypuffFThrowEventKind.FthrowEntered) {
       if (currentEntered) {
         situations.push({
           enteredFrame: currentEntered.frame,
@@ -213,7 +218,10 @@ export function getJigglypuffFThrowSituations(
         });
       }
       currentEntered = ev;
-    } else if (ev.kind === "fthrow-success" || ev.kind === "fthrow-failure") {
+    } else if (
+      ev.kind === JigglypuffFThrowEventKind.FthrowSuccess ||
+      ev.kind === JigglypuffFThrowEventKind.FthrowFailure
+    ) {
       if (currentEntered) {
         situations.push({
           enteredFrame: currentEntered.frame,
@@ -222,7 +230,10 @@ export function getJigglypuffFThrowSituations(
           puffPort: currentEntered.puffPort,
           victimPort: currentEntered.victimPort,
           followupHits: ev.followupHits ?? 0,
-          outcome: ev.kind === "fthrow-success" ? "success" : "failure",
+          outcome:
+            ev.kind === JigglypuffFThrowEventKind.FthrowSuccess
+              ? "success"
+              : "failure",
         });
         currentEntered = null;
       }
@@ -244,8 +255,14 @@ export function getJigglypuffFThrowSituations(
   return situations;
 }
 
+export const ShieldPressureEventKind = {
+  ShieldPressureEntered: "shield-pressure-entered",
+  ShieldBreak: "shield-break",
+  ShieldGrab: "shield-grab",
+  ShieldEscape: "shield-escape",
+} as const;
 export type ShieldPressureEventKind =
-  "shield-pressure-entered" | "shield-break" | "shield-grab" | "shield-escape";
+  (typeof ShieldPressureEventKind)[keyof typeof ShieldPressureEventKind];
 
 export interface ShieldPressureSituation {
   readonly enteredFrame: number;
@@ -267,7 +284,7 @@ export function getShieldPressureSituations(
   let currentEntered: ShieldPressureEvent | null = null;
 
   for (const ev of portEvents) {
-    if (ev.kind === "shield-pressure-entered") {
+    if (ev.kind === ShieldPressureEventKind.ShieldPressureEntered) {
       if (currentEntered) {
         situations.push({
           enteredFrame: currentEntered.frame,
@@ -281,9 +298,9 @@ export function getShieldPressureSituations(
       }
       currentEntered = ev;
     } else if (
-      ev.kind === "shield-break" ||
-      ev.kind === "shield-grab" ||
-      ev.kind === "shield-escape"
+      ev.kind === ShieldPressureEventKind.ShieldBreak ||
+      ev.kind === ShieldPressureEventKind.ShieldGrab ||
+      ev.kind === ShieldPressureEventKind.ShieldEscape
     ) {
       if (currentEntered) {
         situations.push({
@@ -398,7 +415,7 @@ export function computeShieldPressureEvents(
               events.push({
                 frame: f,
                 frameIndex: f,
-                kind: "shield-pressure-entered",
+                kind: ShieldPressureEventKind.ShieldPressureEntered,
                 attackerPort,
                 defenderPort,
                 hitsOnShield,
@@ -414,7 +431,7 @@ export function computeShieldPressureEvents(
           events.push({
             frame: f,
             frameIndex: f,
-            kind: "shield-break",
+            kind: ShieldPressureEventKind.ShieldBreak,
             attackerPort,
             defenderPort,
             hitsOnShield,
@@ -428,7 +445,7 @@ export function computeShieldPressureEvents(
           events.push({
             frame: f,
             frameIndex: f,
-            kind: "shield-grab",
+            kind: ShieldPressureEventKind.ShieldGrab,
             attackerPort,
             defenderPort,
             hitsOnShield,
@@ -439,7 +456,7 @@ export function computeShieldPressureEvents(
           events.push({
             frame: f,
             frameIndex: f,
-            kind: "shield-escape",
+            kind: ShieldPressureEventKind.ShieldEscape,
             attackerPort,
             defenderPort,
             hitsOnShield,
@@ -460,7 +477,7 @@ export function computeShieldPressureEvents(
       events.push({
         frame: replay.frames.length - 1,
         frameIndex: replay.frames.length - 1,
-        kind: "shield-escape",
+        kind: ShieldPressureEventKind.ShieldEscape,
         attackerPort,
         defenderPort,
         hitsOnShield,
@@ -477,13 +494,17 @@ export function computeShieldPressureStats(
 ): ShieldPressureStats {
   const portEvents = events.filter((e) => e.attackerPort === attackerPort);
   const totalPressures = portEvents.filter(
-    (e) => e.kind === "shield-pressure-entered",
+    (e) => e.kind === ShieldPressureEventKind.ShieldPressureEntered,
   ).length;
   const shieldBreaks = portEvents.filter(
-    (e) => e.kind === "shield-break",
+    (e) => e.kind === ShieldPressureEventKind.ShieldBreak,
   ).length;
-  const grabs = portEvents.filter((e) => e.kind === "shield-grab").length;
-  const neither = portEvents.filter((e) => e.kind === "shield-escape").length;
+  const grabs = portEvents.filter(
+    (e) => e.kind === ShieldPressureEventKind.ShieldGrab,
+  ).length;
+  const neither = portEvents.filter(
+    (e) => e.kind === ShieldPressureEventKind.ShieldEscape,
+  ).length;
 
   const shieldBreakRate =
     totalPressures > 0 ? (shieldBreaks / totalPressures) * 100 : null;

@@ -15,14 +15,16 @@ import { isHitstunState } from "./edgeGuard.js";
  * Granular/secondary stats: tracked per game so trends are visible over time, but not surfaced
  * as top-level numbers. This is the first entry - see computeMicroStats() to add another.
  */
-export type MicroStatId =
-  | "smash-forward"
-  | "smash-up"
-  | "smash-down"
-  | "utilt-pikachu"
-  | "utilt-ness"
-  | "utilt-yoshi"
-  | "utilt-link";
+export const MicroStatId = {
+  SmashForward: "smash-forward",
+  SmashUp: "smash-up",
+  SmashDown: "smash-down",
+  UtiltPikachu: "utilt-pikachu",
+  UtiltNess: "utilt-ness",
+  UtiltYoshi: "utilt-yoshi",
+  UtiltLink: "utilt-link",
+} as const;
+export type MicroStatId = (typeof MicroStatId)[keyof typeof MicroStatId];
 
 /** How many times each stat's tracked attack got the port hit or grabbed. */
 export type MicroStatCounts = Partial<Record<MicroStatId, number>>;
@@ -51,34 +53,34 @@ const FSMASH_STATES = new Set<number>([
 // versions of each - the isXCharacter() helpers already cover both region variants).
 const MICRO_STAT_DEFINITIONS: readonly MicroStatDefinition[] = [
   {
-    id: "smash-forward",
+    id: MicroStatId.SmashForward,
     isTracked: (id) => FSMASH_STATES.has(id),
   },
   {
-    id: "smash-up",
+    id: MicroStatId.SmashUp,
     isTracked: (id) => id === ActionStateId.USmash,
   },
   {
-    id: "smash-down",
+    id: MicroStatId.SmashDown,
     isTracked: (id) => id === ActionStateId.DSmash,
   },
   {
-    id: "utilt-pikachu",
+    id: MicroStatId.UtiltPikachu,
     isTracked: (id, characterId) =>
       id === ActionStateId.UTilt && isPikachuCharacter(characterId),
   },
   {
-    id: "utilt-ness",
+    id: MicroStatId.UtiltNess,
     isTracked: (id, characterId) =>
       id === ActionStateId.UTilt && isNessCharacter(characterId),
   },
   {
-    id: "utilt-yoshi",
+    id: MicroStatId.UtiltYoshi,
     isTracked: (id, characterId) =>
       id === ActionStateId.UTilt && isYoshiCharacter(characterId),
   },
   {
-    id: "utilt-link",
+    id: MicroStatId.UtiltLink,
     isTracked: (id, characterId) =>
       id === ActionStateId.UTilt && isLinkCharacter(characterId),
   },

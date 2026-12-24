@@ -1039,8 +1039,14 @@ export interface RecoveryOutcomes {
  *   from classify() returning null (character/jump-count/action-state entirely out of scope):
  *   this means "we could model this in principle, we just haven't."
  */
+export const RecoveryVerdict = {
+  Dead: "dead",
+  DeadIfLedgeOccupied: "dead-if-ledge-occupied",
+  ReachesStage: "reaches-stage",
+  NotImplemented: "not-implemented",
+} as const;
 export type RecoveryVerdict =
-  "dead" | "dead-if-ledge-occupied" | "reaches-stage" | "not-implemented";
+  (typeof RecoveryVerdict)[keyof typeof RecoveryVerdict];
 
 /**
  * Vanilla SSB64 characters cannot grab the ledge while facing away from the stage, even mid-move
@@ -1056,9 +1062,9 @@ function facingTowardStage(x: number, facingDirection: 1 | -1): boolean {
 }
 
 function toRecoveryVerdict(outcomes: RecoveryOutcomes): RecoveryVerdict {
-  if (outcomes.canReachStage) return "reaches-stage";
-  if (outcomes.canReachLedge) return "dead-if-ledge-occupied";
-  return "dead";
+  if (outcomes.canReachStage) return RecoveryVerdict.ReachesStage;
+  if (outcomes.canReachLedge) return RecoveryVerdict.DeadIfLedgeOccupied;
+  return RecoveryVerdict.Dead;
 }
 
 // ---------------------------------------------------------------------------
@@ -7122,7 +7128,13 @@ function nessSimulateMissedPkt1(
   );
 }
 
-type NessSearchMode = "fast" | "fast-fine" | "dense" | "upper-bound";
+const NessSearchMode = {
+  Fast: "fast",
+  FastFine: "fast-fine",
+  Dense: "dense",
+  UpperBound: "upper-bound",
+} as const;
+type NessSearchMode = (typeof NessSearchMode)[keyof typeof NessSearchMode];
 
 /**
  * Constructive PKT1 -> PKT2 simulation using physically legal 6 deg/f stick
@@ -7203,7 +7215,8 @@ function nessSimulatePkt1Constructive(
   // missed-PKT1 `END_DELAY -> End -> FallSpecial`.
   let sawMissedPkt1 = false;
   const maxH = maxK - NESS.PKT_START_FRAMES;
-  const triedFastBuckets = mode === "fast" ? new Set<number>() : null;
+  const triedFastBuckets =
+    mode === NessSearchMode.Fast ? new Set<number>() : null;
 
   const runTemplate = (
     turnDir: 1 | -1,
@@ -7232,7 +7245,8 @@ function nessSimulatePkt1Constructive(
     const phase1End = s0 + t1;
     const phase2End = phase1End + s2;
     const phase3End = phase2End + 20;
-    const loopMaxH = mode === "dense" ? Math.min(maxH, phase3End + 40) : maxH;
+    const loopMaxH =
+      mode === NessSearchMode.Dense ? Math.min(maxH, phase3End + 40) : maxH;
 
     for (let h = 1; h <= loopMaxH; h++) {
       const k = NESS.PKT_START_FRAMES + h;
@@ -7305,14 +7319,14 @@ function nessSimulatePkt1Constructive(
   };
 
   const otherDir: 1 | -1 = targetLr === 1 ? -1 : 1;
-  if (mode !== "dense") {
+  if (mode !== NessSearchMode.Dense) {
     for (let i = 0; i < NESS_PKT1_FAST_TEMPLATES.length; i++) {
       const [s0, t1, s2] = NESS_PKT1_FAST_TEMPLATES[i]!;
       runTemplate(targetLr, s0, t1, s2);
       if (isDone()) return;
     }
     if (
-      mode === "fast-fine" ||
+      mode === NessSearchMode.FastFine ||
       Math.abs(spawnX) < LEDGE_R_X + 600.0 ||
       vx0 * targetLr > 20.0 ||
       spawnY <= HULL_NESS.ceilY + 400.0
@@ -8155,7 +8169,7 @@ function nessDelayThenPkt(
   if (driftLr === targetLr) {
     nessSimulateFreefall(x0, y0, vx0, vy0, targetLr, facingDirection, record);
     if (isDone()) return;
-    if (mode === "upper-bound") {
+    if (mode === NessSearchMode.UpperBound) {
       nessSimulateFreefall(
         x0,
         y0,
@@ -8203,19 +8217,19 @@ function nessDelayThenPkt(
     }
 
     let shouldEval = delay > 0 || driftLr === targetLr;
-    if (shouldEval && mode === "fast") {
+    if (shouldEval && mode === NessSearchMode.Fast) {
       const nearCeil =
         y <= HULL_NESS.ceilY + 100 &&
         y >= HULL_NESS.ceilY - 1200 &&
         Math.abs(x) < LEDGE_R_X + 400;
       const step = nearCeil ? 2 : NESS_FAST_DELAY_STEP;
       shouldEval = delay % step === 0 || delay === apexFrame;
-    } else if (shouldEval && mode === "dense") {
+    } else if (shouldEval && mode === NessSearchMode.Dense) {
       shouldEval = delay % 2 === 0 || delay === apexFrame;
     }
 
     if (shouldEval) {
-      if (mode === "upper-bound") {
+      if (mode === NessSearchMode.UpperBound) {
         nessSimulatePkt1UpperBound(
           x,
           y,
@@ -8397,8 +8411,8 @@ function nessSimulateDoubleJump(
   }
   if (y < DEATH_Y) return;
 
-  if (mode !== "fast") {
-    if (mode === "upper-bound") {
+  if (mode !== NessSearchMode.Fast) {
+    if (mode === NessSearchMode.UpperBound) {
       nessSimulatePkt1UpperBound(
         x,
         y,
@@ -8480,9 +8494,9 @@ function nessSimulateDoubleJump(
 
     const k = i + 1;
     const checkInterrupt =
-      mode === "upper-bound" ||
-      mode === "fast-fine" ||
-      (mode === "dense" && k % 4 === 0) ||
+      mode === NessSearchMode.UpperBound ||
+      mode === NessSearchMode.FastFine ||
+      (mode === NessSearchMode.Dense && k % 4 === 0) ||
       k === 15 ||
       k === 30 ||
       k === 45 ||
@@ -8490,7 +8504,7 @@ function nessSimulateDoubleJump(
       k === 61 ||
       k === 68;
     if (checkInterrupt) {
-      if (mode === "upper-bound") {
+      if (mode === NessSearchMode.UpperBound) {
         nessSimulatePkt1UpperBound(
           x,
           y,
@@ -8534,7 +8548,7 @@ function nessSimulateDoubleJump(
     isDone,
     isLedgeReached,
   );
-  if (isDone() || mode !== "upper-bound") return;
+  if (isDone() || mode !== NessSearchMode.UpperBound) return;
   nessDelayThenPkt(
     x,
     y,
@@ -8587,7 +8601,7 @@ function nessRunSearchPass(
   // arithmetic covers all stick inputs in `[-80, +80]`, and freefall/missed-PKT1
   // check both directions — so a single outer pass covers both stage sides.
   const targetLrs: readonly (1 | -1)[] =
-    mode === "upper-bound"
+    mode === NessSearchMode.UpperBound
       ? [primaryLr]
       : Math.abs(x0) > LEDGE_R_X + 600 && !canCrossUnderStage
         ? [primaryLr]
@@ -8600,7 +8614,7 @@ function nessRunSearchPass(
     // (1) No-jump path: freefall / delay -> PK Thunder 1 -> 2 (also tried at j=1
     // so j=1 is guaranteed >= j=0).
     const noJumpDrifts: readonly (1 | 0 | -1)[] =
-      mode === "upper-bound"
+      mode === NessSearchMode.UpperBound
         ? [targetLr, 0, clearLr]
         : y0 < 0 && Math.abs(x0) <= LEDGE_R_X + 400
           ? [targetLr, clearLr]
@@ -8629,7 +8643,9 @@ function nessRunSearchPass(
     if (jumpsRemaining === 1) {
       const apexFrame = vy0 > 0 ? Math.round(vy0 / NESS.GRAVITY) : -1;
       const preDrifts: readonly (1 | 0 | -1)[] =
-        mode === "upper-bound" ? [targetLr, 0, clearLr] : [targetLr];
+        mode === NessSearchMode.UpperBound
+          ? [targetLr, 0, clearLr]
+          : [targetLr];
       for (const preDrift of preDrifts) {
         if (isDone()) break;
         let x = x0;
@@ -8648,9 +8664,9 @@ function nessRunSearchPass(
           }
           const shouldJump =
             (pre > 0 || preDrift === targetLr) &&
-            (mode === "upper-bound" ||
-              mode === "fast-fine" ||
-              (mode === "dense" && pre % 4 === 0) ||
+            (mode === NessSearchMode.UpperBound ||
+              mode === NessSearchMode.FastFine ||
+              (mode === NessSearchMode.Dense && pre % 4 === 0) ||
               pre % NESS_FAST_PRE_JUMP_STEP === 0 ||
               pre === apexFrame);
           if (shouldJump) {
@@ -8669,7 +8685,7 @@ function nessRunSearchPass(
             if (isDone()) break;
             // Neutral-threshold (`stick_x * lr = -10`, `ftcommon.h:60`) JumpAerialF
             // when facing away from `targetLr` (peaks ~24 units higher than JumpAerialB).
-            if (mode !== "fast" && targetLr !== facingDirection) {
+            if (mode !== NessSearchMode.Fast && targetLr !== facingDirection) {
               nessSimulateDoubleJump(
                 x,
                 y,
@@ -8685,7 +8701,7 @@ function nessRunSearchPass(
               );
               if (isDone()) break;
             }
-            if (mode === "upper-bound") {
+            if (mode === NessSearchMode.UpperBound) {
               nessSimulateDoubleJump(
                 x,
                 y,
@@ -8790,7 +8806,7 @@ function nessRunSearchPass(
           }
           if (y < DEATH_Y) break;
           if (
-            mode !== "upper-bound" &&
+            mode !== NessSearchMode.UpperBound &&
             vy <= 0 &&
             vx * targetLr <= STICK_TOWARD * NESS.JUMPAERIAL_VEL_X &&
             (y > 0 || Math.abs(x) > LEDGE_R_X + 400)
@@ -8834,12 +8850,12 @@ function nessRecoveryVerdict(
     jumpsRemaining,
     facingDirection,
     endDelay,
-    "fast",
+    NessSearchMode.Fast,
     recordConstructive,
     () => cStage,
     isConstructiveLedge,
   );
-  if (cStage) return "reaches-stage";
+  if (cStage) return RecoveryVerdict.ReachesStage;
 
   // Tier 1B: 1-frame timing refinement with the fast templates (no bucket dedupe)
   // rescues timing-sensitive stage recoveries (e.g. exact delay frames) in a few ms
@@ -8852,12 +8868,12 @@ function nessRecoveryVerdict(
     jumpsRemaining,
     facingDirection,
     endDelay,
-    "fast-fine",
+    NessSearchMode.FastFine,
     recordConstructive,
     () => cStage,
     isConstructiveLedge,
   );
-  if (cStage) return "reaches-stage";
+  if (cStage) return RecoveryVerdict.ReachesStage;
 
   // Tier 2A: Sound upper-bound proof (1-frame delay, 1-frame pre-jump, all 75
   // DJ-interrupt frames, full 160-frame Hold, 1-degree launch sweep gated only
@@ -8876,17 +8892,17 @@ function nessRecoveryVerdict(
     jumpsRemaining,
     facingDirection,
     endDelay,
-    "upper-bound",
+    NessSearchMode.UpperBound,
     recordUb,
     () => ubStage,
     () => ubLedgeAny,
   );
 
   // Mathematically proven impossible to reach either stage or ledge.
-  if (!ubStage && !ubLedgeAny) return "dead";
+  if (!ubStage && !ubLedgeAny) return RecoveryVerdict.Dead;
   // Stage mathematically proven impossible, and Tier 1 already witnessed a
   // legal-facing ledge grab.
-  if (!ubStage && cLedgeLegal) return "dead-if-ledge-occupied";
+  if (!ubStage && cLedgeLegal) return RecoveryVerdict.DeadIfLedgeOccupied;
 
   // Tier 2B: Dense 1-frame constructive search with both loop orientations and
   // no angle/frame deduplication. Resolves borderline recoveries with real
@@ -8899,15 +8915,15 @@ function nessRecoveryVerdict(
     jumpsRemaining,
     facingDirection,
     endDelay,
-    "dense",
+    NessSearchMode.Dense,
     recordConstructive,
     () => cStage || (!ubStage && cLedgeLegal),
     isConstructiveLedge,
   );
 
-  if (cStage) return "reaches-stage";
-  if (!ubStage && cLedgeLegal) return "dead-if-ledge-occupied";
-  return "not-implemented";
+  if (cStage) return RecoveryVerdict.ReachesStage;
+  if (!ubStage && cLedgeLegal) return RecoveryVerdict.DeadIfLedgeOccupied;
+  return RecoveryVerdict.NotImplemented;
 }
 
 // ---------------------------------------------------------------------------
@@ -9170,9 +9186,9 @@ function classifyImpl(
       // particular facing (no ledge grab involved), so that's untouched either way.
       if (
         !facingTowardStage(x, facingDirection) &&
-        verdict === "dead-if-ledge-occupied"
+        verdict === RecoveryVerdict.DeadIfLedgeOccupied
       ) {
-        return "dead";
+        return RecoveryVerdict.Dead;
       }
       return verdict;
     }
@@ -9199,8 +9215,11 @@ function classifyImpl(
       // it right now -- not-implemented while facing away, except a verdict that's already dead
       // facing the (more favorable) stage-facing direction can't somehow become survivable facing
       // the wrong way, so that stays dead rather than becoming a false "we don't know."
-      if (!facingTowardStage(x, facingDirection) && verdict !== "dead") {
-        return "not-implemented";
+      if (
+        !facingTowardStage(x, facingDirection) &&
+        verdict !== RecoveryVerdict.Dead
+      ) {
+        return RecoveryVerdict.NotImplemented;
       }
       return verdict;
     }
@@ -9221,8 +9240,11 @@ function classifyImpl(
       );
       // DK can't use up-B (Spinning Kong) to turn around, but CAN turn around with neutral-B --
       // same "not worth modeling this combined maneuver right now" treatment as Samus.
-      if (!facingTowardStage(x, facingDirection) && verdict !== "dead") {
-        return "not-implemented";
+      if (
+        !facingTowardStage(x, facingDirection) &&
+        verdict !== RecoveryVerdict.Dead
+      ) {
+        return RecoveryVerdict.NotImplemented;
       }
       return verdict;
     }
@@ -9286,7 +9308,7 @@ function classifyImpl(
       // Captain Falcon (without it, cliff wall-riding recoveries clip into Dream Land
       // and look dead).
       if (!outcomes.canReachStage && !outcomes.canReachLedge) {
-        return "not-implemented";
+        return RecoveryVerdict.NotImplemented;
       }
       return toRecoveryVerdict(outcomes);
     }
@@ -9307,9 +9329,9 @@ function classifyImpl(
       if (
         jumpsRemaining === 0 &&
         !facingTowardStage(x, facingDirection) &&
-        verdict === "dead-if-ledge-occupied"
+        verdict === RecoveryVerdict.DeadIfLedgeOccupied
       ) {
-        return "not-implemented";
+        return RecoveryVerdict.NotImplemented;
       }
       return verdict;
     }

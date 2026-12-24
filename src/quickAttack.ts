@@ -3,6 +3,7 @@ import { computeEdgeGuardEvents } from "./edgeGuard.js";
 import { characterSize } from "./characterSizes.js";
 import { isPikachuCharacter } from "./characterSpecials.js";
 import { isQuickAttackState } from "./actionStates.js";
+import { EdgeGuardEventKind } from "./edgeGuard.js";
 
 export interface QuickAttackPath {
   readonly index: number;
@@ -32,14 +33,14 @@ function getRecoveryWindowsForPort(
 
   for (const ev of events) {
     if (ev.recoveringPort !== port) continue;
-    if (ev.kind === "situation-entered") {
+    if (ev.kind === EdgeGuardEventKind.SituationEntered) {
       if (currentStart !== null) {
         windows.push({ start: currentStart, end: ev.frameIndex });
       }
       currentStart = ev.frameIndex;
     } else if (
-      ev.kind === "recovery-success" ||
-      ev.kind === "recovery-failure"
+      ev.kind === EdgeGuardEventKind.RecoverySuccess ||
+      ev.kind === EdgeGuardEventKind.RecoveryFailure
     ) {
       if (currentStart !== null) {
         windows.push({ start: currentStart, end: ev.frameIndex });

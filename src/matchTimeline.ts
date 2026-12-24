@@ -20,8 +20,15 @@ import { buildRecoveryMap, buildLedgeMap } from "./ledgeTrap.js";
  * - "other": frame data missing for one of the two ports.
  * - "unanalyzed": a stage without neutral analysis; a plain track.
  */
+export const FrameClassification = {
+  Neutral: "neutral",
+  Advantage: "advantage",
+  Disadvantage: "disadvantage",
+  Other: "other",
+  Unanalyzed: "unanalyzed",
+} as const;
 export type FrameClassification =
-  "neutral" | "advantage" | "disadvantage" | "other" | "unanalyzed";
+  (typeof FrameClassification)[keyof typeof FrameClassification];
 
 /**
  * Classifies every frame of `replay` from `perspectivePort`'s point of
@@ -38,7 +45,7 @@ export function classifyMatchFrames(
   }
   if (!supportsNeutralAnalysis(replay.matchSettings?.stageId)) {
     return new Array<FrameClassification>(replay.frames.length).fill(
-      "unanalyzed",
+      FrameClassification.Unanalyzed,
     );
   }
 
@@ -59,27 +66,38 @@ export function classifyMatchFrames(
   for (let i = 0; i < replay.frames.length; i++) {
     const attacker = exchangeAttacker.get(i);
     if (attacker !== undefined) {
-      result[i] = attacker === perspectivePort ? "advantage" : "disadvantage";
+      result[i] =
+        attacker === perspectivePort
+          ? FrameClassification.Advantage
+          : FrameClassification.Disadvantage;
       continue;
     }
 
     const recoveringPort = recoveryMap[i];
     if (recoveringPort !== null && recoveringPort !== undefined) {
       result[i] =
-        recoveringPort === perspectivePort ? "disadvantage" : "advantage";
+        recoveringPort === perspectivePort
+          ? FrameClassification.Disadvantage
+          : FrameClassification.Advantage;
       continue;
     }
 
     const ledgePort = ledgeMap[i];
     if (ledgePort !== null && ledgePort !== undefined) {
-      result[i] = ledgePort === perspectivePort ? "disadvantage" : "advantage";
+      result[i] =
+        ledgePort === perspectivePort
+          ? FrameClassification.Disadvantage
+          : FrameClassification.Advantage;
       continue;
     }
 
     const frame = replay.frames[i];
     const pState = frame?.ports[perspectivePort]?.state;
     const oState = frame?.ports[opponentPort]?.state;
-    result[i] = pState && oState ? "neutral" : "other";
+    result[i] =
+      pState && oState
+        ? FrameClassification.Neutral
+        : FrameClassification.Other;
   }
 
   return result;
@@ -109,9 +127,17 @@ export function computeAdvantageTimeline(replay: Replay): AdvantageSpan[] {
     advantagePort: PortIndex | null;
   }[] = [];
   classifyMatchFrames(replay, first, second).forEach((state, i) => {
-    if (state === "other" || state === "unanalyzed") return;
+    if (
+      state === FrameClassification.Other ||
+      state === FrameClassification.Unanalyzed
+    )
+      return;
     const advantagePort =
-      state === "advantage" ? first : state === "disadvantage" ? second : null;
+      state === FrameClassification.Advantage
+        ? first
+        : state === FrameClassification.Disadvantage
+          ? second
+          : null;
     const span = spans[spans.length - 1];
     if (
       span &&

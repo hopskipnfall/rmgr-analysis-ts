@@ -9,6 +9,7 @@ import {
 } from "@hopskipnfall/rmgr";
 import { characterSize } from "./characterSizes.js";
 import { isCrouchState } from "./actionStates.js";
+import { LinkSpecialType } from "./characterSpecials.js";
 
 /**
  * Where a held item sits: the holder's hand in world coordinates (Y up),
@@ -124,5 +125,7 @@ export function shouldDrawLinkSpecial(
   replay: Replay | null | undefined,
 ): boolean {
   if (!specialType) return false;
-  return specialType !== "bomb" || shouldDrawSyntheticHeldItem(replay);
+  return (
+    specialType !== LinkSpecialType.Bomb || shouldDrawSyntheticHeldItem(replay)
+  );
 }

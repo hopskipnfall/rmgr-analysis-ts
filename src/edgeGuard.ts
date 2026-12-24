@@ -118,8 +118,13 @@ const RECOVERY_GROUNDED_FRAMES = 30; // 0.5 s × 60 fps
 // Public types
 // ---------------------------------------------------------------------------
 
+export const EdgeGuardEventKind = {
+  SituationEntered: "situation-entered",
+  RecoverySuccess: "recovery-success",
+  RecoveryFailure: "recovery-failure",
+} as const;
 export type EdgeGuardEventKind =
-  "situation-entered" | "recovery-success" | "recovery-failure";
+  (typeof EdgeGuardEventKind)[keyof typeof EdgeGuardEventKind];
 
 /** A single logged event in the edge-guard / recovery timeline. */
 export interface EdgeGuardEvent {
@@ -312,7 +317,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "recovery-failure",
+          kind: EdgeGuardEventKind.RecoveryFailure,
           recoveringPort,
           edgeGuardingPort,
         });
@@ -325,7 +330,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "recovery-failure",
+          kind: EdgeGuardEventKind.RecoveryFailure,
           recoveringPort,
           edgeGuardingPort,
         });
@@ -340,7 +345,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "recovery-success",
+          kind: EdgeGuardEventKind.RecoverySuccess,
           recoveringPort,
           edgeGuardingPort,
         });
@@ -355,7 +360,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "recovery-success",
+          kind: EdgeGuardEventKind.RecoverySuccess,
           recoveringPort,
           edgeGuardingPort,
         });
@@ -368,7 +373,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
         events.push({
           frame: frameNumber,
           frameIndex: i,
-          kind: "recovery-success",
+          kind: EdgeGuardEventKind.RecoverySuccess,
           recoveringPort,
           edgeGuardingPort,
         });
@@ -398,7 +403,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
           events.push({
             frame: frameNumber,
             frameIndex: i,
-            kind: "recovery-success",
+            kind: EdgeGuardEventKind.RecoverySuccess,
             recoveringPort,
             edgeGuardingPort,
           });
@@ -504,7 +509,7 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
     events.push({
       frame: frameNumber,
       frameIndex: i,
-      kind: "situation-entered",
+      kind: EdgeGuardEventKind.SituationEntered,
       recoveringPort,
       edgeGuardingPort,
     });
@@ -535,8 +540,8 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
       // matchResult clearly shows it was the edge-guarder who lost instead.
       const kind: EdgeGuardEventKind =
         edgeGuardingEliminated && !recoveringEliminated
-          ? "recovery-success"
-          : "recovery-failure";
+          ? EdgeGuardEventKind.RecoverySuccess
+          : EdgeGuardEventKind.RecoveryFailure;
       events.push({
         frame: lastFrame.frame,
         frameIndex: replay.frames.length - 1,
@@ -600,11 +605,11 @@ export function computeEdgeGuardStats(
 
   for (const [i, ev] of events.entries()) {
     if (ev.unresolved || events[i + 1]?.unresolved) continue;
-    if (ev.kind === "situation-entered") {
+    if (ev.kind === EdgeGuardEventKind.SituationEntered) {
       currentEnteredFrameIndex = ev.frameIndex;
       if (excludeEnteredFrameIndices?.has(ev.frameIndex)) continue;
       if (ev.recoveringPort === port) recoverySituations++;
-    } else if (ev.kind === "recovery-success") {
+    } else if (ev.kind === EdgeGuardEventKind.RecoverySuccess) {
       if (
         currentEnteredFrameIndex !== null &&
         excludeEnteredFrameIndices?.has(currentEnteredFrameIndex)

@@ -24,6 +24,8 @@ import {
   isRollState,
 } from "./actionStates.js";
 import { lastStockLossUnrecorded } from "./matchEnd.js";
+import { SituationCategory } from "./classifiedSituations.js";
+import { EdgeGuardEventKind } from "./edgeGuard.js";
 
 /** Frames before combo start to seek to when jumping to a combo (1.0 s). */
 export const COMBO_JUMP_LEAD_IN_FRAMES = 60;
@@ -131,7 +133,9 @@ function findHopelessKillSituation(
     situations,
     victimPort,
     aroundFrameIndex,
-    (s) => s.category === "hopeless" && s.resolutionKind === "recovery-failure",
+    (s) =>
+      s.category === SituationCategory.Hopeless &&
+      s.resolutionKind === EdgeGuardEventKind.RecoveryFailure,
   );
 }
 
@@ -152,7 +156,7 @@ function findContestableSituation(
     situations,
     victimPort,
     aroundFrameIndex,
-    (s) => s.category === "contestable",
+    (s) => s.category === SituationCategory.Contestable,
   );
 }
 

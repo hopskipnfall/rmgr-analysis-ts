@@ -39,15 +39,21 @@ import {
   computeNeutralHitEvents,
   type NeutralHitEvent,
 } from "./neutralHits.js";
-import {
-  SUPPORTED_CHARACTERS,
-  type RecoveryVerdict,
-} from "./recoveryHeuristics.js";
+import { SUPPORTED_CHARACTERS, RecoveryVerdict } from "./recoveryHeuristics.js";
 import { supportsNeutralAnalysis } from "./stageGeometry.js";
+import { LedgeTrapEventKind } from "./ledgeTrap.js";
 
 /** Why a part of the analysis does not apply to a match. */
+export const UnsupportedReason = {
+  Not1v1: "not-1v1",
+  Stage: "stage",
+  Fighter: "fighter",
+  Game: "game",
+  Settings: "settings",
+  TooShort: "too-short",
+} as const;
 export type UnsupportedReason =
-  "not-1v1" | "stage" | "fighter" | "game" | "settings" | "too-short";
+  (typeof UnsupportedReason)[keyof typeof UnsupportedReason];
 
 export type PartSupport =
   | { readonly supported: true }
@@ -75,6 +81,46 @@ export interface MatchSupport {
   readonly timeline: PartSupport;
 }
 
+export const PlayEventKind = {
+  NeutralHit: "neutral-hit",
+  Combo: "combo",
+  EdgeGuard: "edge-guard",
+  LedgeTrap: "ledge-trap",
+  StockLoss: "stock-loss",
+  ComboGap: "combo-gap",
+  AerialLanding: "aerial-landing",
+} as const;
+export type PlayEventKind = (typeof PlayEventKind)[keyof typeof PlayEventKind];
+
+/** How an edge guard ended, from the recovering player's side. */
+export const EdgeGuardOutcome = {
+  RecoverySuccess: "recovery-success",
+  RecoveryFailure: "recovery-failure",
+  /** The match ended with neither losing a stock. */
+  Unresolved: "unresolved",
+} as const;
+export type EdgeGuardOutcome =
+  (typeof EdgeGuardOutcome)[keyof typeof EdgeGuardOutcome];
+
+/** How a ledge trap ended, from the ledge player's side. */
+export const LedgeTrapOutcome = {
+  GetupSuccess: "getup-success",
+  GetupFailure: "getup-failure",
+  /** The match ended with neither losing a stock. */
+  Unresolved: "unresolved",
+} as const;
+export type LedgeTrapOutcome =
+  (typeof LedgeTrapOutcome)[keyof typeof LedgeTrapOutcome];
+
+export const ComboGapSource = {
+  /** Between two combos. */
+  Combo: "combo",
+  /** After a roll, before getting hit. */
+  Roll: "roll",
+} as const;
+export type ComboGapSource =
+  (typeof ComboGapSource)[keyof typeof ComboGapSource];
+
 interface EventSpan {
   /** Indices into `replay.frames`, both inclusive. */
   readonly startFrameIndex: number;
@@ -89,12 +135,12 @@ export interface NeutralHitPlay
       NeutralHitEvent,
       "kind" | "frame" | "frameIndex" | "endFrame" | "endFrameIndex"
     > {
-  readonly kind: "neutral-hit";
+  readonly kind: typeof PlayEventKind.NeutralHit;
 }
 
 /** A true combo: the combo meter never reset. */
 export interface ComboPlay extends EventSpan {
-  readonly kind: "combo";
+  readonly kind: typeof PlayEventKind.Combo;
   readonly attackerPort: PortIndex;
   readonly victimPort: PortIndex;
   /** The last frame the victim was still being comboed; a kill ends later, at `endFrameIndex`. */
@@ -114,11 +160,10 @@ export interface ComboPlay extends EventSpan {
  * `edgeGuardingPort` guards.
  */
 export interface EdgeGuardPlay extends EventSpan {
-  readonly kind: "edge-guard";
+  readonly kind: typeof PlayEventKind.EdgeGuard;
   readonly recoveringPort: PortIndex;
   readonly edgeGuardingPort: PortIndex;
-  /** From the recovering player's side. "unresolved": the match ended with neither losing a stock. */
-  readonly outcome: "recovery-success" | "recovery-failure" | "unresolved";
+  readonly outcome: EdgeGuardOutcome;
   readonly category: SituationCategory;
   /** Whether the stage or ledge could be reached from the start. Absent if not computed. */
   readonly entryVerdict?: RecoveryVerdict;
@@ -136,17 +181,16 @@ export interface EdgeGuardPlay extends EventSpan {
 
 /** One ledge trap. It is also the getup: `ledgePort` gets up while `trapPort` traps. */
 export interface LedgeTrapPlay extends EventSpan {
-  readonly kind: "ledge-trap";
+  readonly kind: typeof PlayEventKind.LedgeTrap;
   readonly ledgePort: PortIndex;
   readonly trapPort: PortIndex;
-  /** From the ledge player's side. "unresolved": the match ended with neither losing a stock. */
-  readonly outcome: "getup-success" | "getup-failure" | "unresolved";
+  readonly outcome: LedgeTrapOutcome;
   readonly damageAtEntry: number;
   readonly isUnder100: boolean;
 }
 
 export interface StockLossPlay extends EventSpan {
-  readonly kind: "stock-loss";
+  readonly kind: typeof PlayEventKind.StockLoss;
   /** Who lost the stock. */
   readonly port: PortIndex;
   readonly opponentPort: PortIndex;
@@ -154,11 +198,10 @@ export interface StockLossPlay extends EventSpan {
 
 /** Frames where the victim could have acted to get away. */
 export interface ComboGapPlay extends EventSpan {
-  readonly kind: "combo-gap";
+  readonly kind: typeof PlayEventKind.ComboGap;
   readonly attackerPort: PortIndex;
   readonly victimPort: PortIndex;
-  /** "combo": between two combos. "roll": after a roll, before getting hit. */
-  readonly source: "combo" | "roll";
+  readonly source: ComboGapSource;
   readonly actionableFrameIndices: readonly number[];
   readonly actionableFrameCount: number;
   /** Where the victim was on the first actionable frame. */
@@ -170,7 +213,7 @@ export interface ComboGapPlay extends EventSpan {
 /** A landing in the middle of an aerial. */
 export interface AerialLandingPlay
   extends EventSpan, Omit<AerialLanding, "frameIndex" | "endFrameIndex"> {
-  readonly kind: "aerial-landing";
+  readonly kind: typeof PlayEventKind.AerialLanding;
 }
 
 export type PlayEvent =
@@ -244,12 +287,14 @@ function matchSupport(replay: Replay): MatchSupport {
   const onStage = supportsNeutralAnalysis(replay.matchSettings?.stageId);
   const no = (reason: UnsupportedReason) =>
     ({ supported: false, reason }) as const;
-  const anyMatch: PartSupport = oneOnOne ? { supported: true } : no("not-1v1");
+  const anyMatch: PartSupport = oneOnOne
+    ? { supported: true }
+    : no(UnsupportedReason.Not1v1);
   const staged: PartSupport = !oneOnOne
-    ? no("not-1v1")
+    ? no(UnsupportedReason.Not1v1)
     : onStage
       ? { supported: true }
-      : no("stage");
+      : no(UnsupportedReason.Stage);
   const verdictPorts = seated.filter((port) =>
     SUPPORTED_CHARACTERS.has(replay.matchSettings?.characterId[port] ?? -1),
   );
@@ -265,24 +310,24 @@ function matchSupport(replay: Replay): MatchSupport {
     stockLosses: anyMatch,
     stats: anyMatch,
     desync: !isVanillaSmash64(replay)
-      ? no("game")
+      ? no(UnsupportedReason.Game)
       : !oneOnOne
-        ? no("not-1v1")
+        ? no(UnsupportedReason.Not1v1)
         : replay.frames.length < DESYNC_MIN_FRAMES
-          ? no("too-short")
+          ? no(UnsupportedReason.TooShort)
           : { supported: true },
     recoveryVerdicts: !staged.supported
       ? staged
       : verdictPorts.length > 0
         ? { supported: true, ports: verdictPorts }
-        : no("fighter"),
+        : no(UnsupportedReason.Fighter),
     aerialLandings: !oneOnOne
-      ? no("not-1v1")
+      ? no(UnsupportedReason.Not1v1)
       : !hasTimedZCancel(replay)
-        ? no("settings")
+        ? no(UnsupportedReason.Settings)
         : landingPorts.length > 0
           ? { supported: true, ports: landingPorts }
-          : no("fighter"),
+          : no(UnsupportedReason.Fighter),
     timeline: staged,
   };
 }
@@ -301,7 +346,7 @@ function neutralHitPlays(replay: Replay): NeutralHitPlay[] {
 
 function comboPlays(replay: Replay): ComboPlay[] {
   return computeCombos(replay).map((c) => ({
-    kind: "combo",
+    kind: PlayEventKind.Combo,
     startFrameIndex: c.startFrameIndex,
     endFrameIndex: c.endFrameIndex,
     comboEndFrameIndex: c.comboEndFrameIndex,
@@ -326,14 +371,14 @@ function edgeGuardPlays(replay: Replay): EdgeGuardPlay[] {
   return computeClassifiedSituations(replay).map((s) => {
     const { unresolved } = s;
     const verdict = (v: RecoveryVerdict | null) =>
-      v === null || v === "not-implemented" ? undefined : v;
+      v === null || v === RecoveryVerdict.NotImplemented ? undefined : v;
     return {
-      kind: "edge-guard",
+      kind: PlayEventKind.EdgeGuard,
       startFrameIndex: s.enteredFrameIndex,
       endFrameIndex: s.resolutionFrameIndex,
       recoveringPort: s.recoveringPort,
       edgeGuardingPort: s.edgeGuardingPort,
-      outcome: unresolved ? "unresolved" : s.resolutionKind,
+      outcome: unresolved ? EdgeGuardOutcome.Unresolved : s.resolutionKind,
       category: s.category,
       entryVerdict: verdict(s.entryVerdict),
       jumpVerdict: verdict(s.jumpVerdict),
@@ -355,12 +400,12 @@ function ledgeTrapPlays(replay: Replay): LedgeTrapPlay[] {
     const resolution = events[i + 1]!;
     const { ledgePort, trapPort } = entered;
     const outcome: LedgeTrapPlay["outcome"] = resolution.unresolved
-      ? "unresolved"
-      : resolution.kind === "ledge-getup-success"
-        ? "getup-success"
-        : "getup-failure";
+      ? LedgeTrapOutcome.Unresolved
+      : resolution.kind === LedgeTrapEventKind.LedgeGetupSuccess
+        ? LedgeTrapOutcome.GetupSuccess
+        : LedgeTrapOutcome.GetupFailure;
     plays.push({
-      kind: "ledge-trap",
+      kind: PlayEventKind.LedgeTrap,
       startFrameIndex: entered.frameIndex,
       endFrameIndex: resolution.frameIndex,
       ledgePort,
@@ -378,7 +423,7 @@ function stockLossPlays(replay: Replay): StockLossPlay[] {
   if (seated.length !== 2) return [];
   const [first, second] = seated as [PortIndex, PortIndex];
   const stockLoss = (port: PortIndex, frameIndex: number): StockLossPlay => ({
-    kind: "stock-loss",
+    kind: PlayEventKind.StockLoss,
     startFrameIndex: frameIndex,
     endFrameIndex: frameIndex,
     port,
@@ -405,7 +450,7 @@ function comboGapPlays(replay: Replay): ComboGapPlay[] {
   const play =
     (source: ComboGapPlay["source"]) =>
     (gap: ComboEscapeGap): ComboGapPlay => ({
-      kind: "combo-gap",
+      kind: PlayEventKind.ComboGap,
       startFrameIndex: gap.gapStartFrameIndex,
       endFrameIndex: gap.gapEndFrameIndex,
       attackerPort: gap.attackerPort,
@@ -417,13 +462,16 @@ function comboGapPlays(replay: Replay): ComboGapPlay[] {
       anchorWorldY: gap.anchorWorldY,
       anchorFacingRight: gap.anchorFacingRight,
     });
-  return [...combo.map(play("combo")), ...roll.map(play("roll"))];
+  return [
+    ...combo.map(play(ComboGapSource.Combo)),
+    ...roll.map(play(ComboGapSource.Roll)),
+  ];
 }
 
 function aerialLandingPlays(replay: Replay): AerialLandingPlay[] {
   return computeAerialLandings(replay).map(
     ({ frameIndex, endFrameIndex, ...landing }) => ({
-      kind: "aerial-landing",
+      kind: PlayEventKind.AerialLanding,
       startFrameIndex: frameIndex,
       endFrameIndex,
       ...landing,

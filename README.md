@@ -27,7 +27,7 @@ npm run build
 import { analyzeMatch, readReplay } from "@hopskipnfall/rmgr-analysis";
 
 const replay = await readReplay(bytes); // parses the .rmgr file
-const { supported, events, stats, desync } = analyzeMatch(replay);
+const { supported, events, timeline, stats, desync } = analyzeMatch(replay);
 ```
 
 Use `readReplay` rather than the parser's `parseReplay`: it counts combos the way Smash Remix does
@@ -36,12 +36,16 @@ for every game.
 The result is plain data that survives `JSON.stringify` unchanged.
 
 - `supported` says, for each part, whether it applies to this match. If not, it gives a reason:
-  `"not-1v1"`, `"stage"`, `"fighter"`, `"game"` or `"too-short"`. A part that does not apply is left
+  `"not-1v1"`, `"stage"`, `"fighter"`, `"game"`, `"settings"` or `"too-short"`. A part that does not apply is left
   out of the result.
 - `events` is one list of everything that happened, sorted by `startFrameIndex`.
+- `timeline` divides the match into stretches of neutral and of one player's advantage.
 - `stats` holds each port's counters for the game.
 - `desync` says whether the replay seems to have drifted from the game as it was played (see
   below).
+
+- `analysisVersion` goes up whenever the same replay would give different results. Save it with
+  the results to know when they are out of date.
 
 The individual detectors (`computeNeutralHitEvents`, `computeKillCombos` and so on) are exported
 too.
@@ -51,6 +55,22 @@ too.
 Every event has `kind`, `startFrameIndex`, `endFrameIndex` (both are indices into `replay.frames`,
 both inclusive) and the ports involved, named by role. Ids such as `"bair"` or `"whiff-punish"`
 are not display text; the caller words them.
+
+Each set of ids has named constants, so code need not spell the strings out. The values are the
+plain strings, so results read back from JSON compare the same way.
+
+```ts
+import {
+  NeutralOpeningReason,
+  PlayEventKind,
+} from "@hopskipnfall/rmgr-analysis";
+
+const missedZCancels = events.filter(
+  (e) =>
+    e.kind === PlayEventKind.NeutralHit &&
+    e.reason === NeutralOpeningReason.MissedZCancel,
+);
+```
 
 ### neutral-hit
 
@@ -66,6 +86,8 @@ An opening out of neutral, and how the exchange went.
   "hitType": "attack",
   "reason": "whiff-punish",
   "attackerMove": "bair",
+  "attackerStartDamage": 0,
+  "victimStartDamage": 0,
   "totalDamageDealt": 59,
   "outcome": "reset"
 }
@@ -176,6 +198,47 @@ roll before getting hit (`source: "roll"`).
 }
 ```
 
+### aerial-landing
+
+A landing in the middle of an aerial.
+
+```json
+{
+  "kind": "aerial-landing",
+  "startFrameIndex": 512,
+  "endFrameIndex": 527,
+  "port": 0,
+  "move": "bair",
+  "outcome": "missed",
+  "lagFrames": 16,
+  "countsForZCancelRate": true
+}
+```
+
+| `outcome`          | Meaning                                                                  | In the rate |
+| ------------------ | ------------------------------------------------------------------------ | ----------- |
+| `"z-cancelled"`    | The aerial had landing lag at that moment and the player skipped it      | Yes         |
+| `"missed"`         | They were stuck in the aerial's landing animation, even if hit out of it | Yes         |
+| `"edge-cancelled"` | The animation began, but they slid off the edge out of it                | No          |
+| `"no-lag"`         | The aerial had no landing lag at that moment, so nothing to cancel       | No          |
+
+When an aerial has landing lag comes from the game's own move data: Pikachu's up air never does,
+and most others only do while the attack is out. Jigglypuff's down air never counts for the rate,
+since players leave it uncancelled on purpose for its landing hit. The rate is
+`zCancelSuccesses / zCancelAttempts` in `stats`.
+
+## Timeline
+
+```json
+[
+  { "startFrameIndex": 0, "endFrameIndex": 396, "advantagePort": null },
+  { "startFrameIndex": 397, "endFrameIndex": 639, "advantagePort": 0 }
+]
+```
+
+`advantagePort` is whoever is on the winning side of an opening, an edge guard or a ledge trap, or
+`null` in neutral. Where those overlap, the opening decides, then the edge guard.
+
 ## Desync check
 
 A replay converted from a Project64k recording can drift from the original match partway through,
@@ -199,27 +262,29 @@ are not to be tuned here.
 ## How a match ends
 
 A recording stops the moment the last stock is lost, before the stock count shows it. The match
-result says who lost it, so that stock gets its `stock-loss` event on the last frame, and an edge
-guard or ledge trap still going on is settled by it.
+result says who lost it. That settles everything still going on: the stock gets its `stock-loss`
+event on the last frame, a combo that took it is a kill, and an edge guard or ledge trap goes to
+the player who survived.
 
-If the match ended some other way in the middle of one, such as on time, its `outcome` is
-`"unresolved"`. The `stats` counters have no such case: they count it as a failed recovery or
-getup. They also count any ledge trap still going on at the end as a failed getup, even when it was
-the trapping player who lost the last stock.
+If the match ended some other way in the middle of an edge guard or ledge trap, such as on time,
+its `outcome` is `"unresolved"` and `stats` leaves it out.
 
 ## What is supported
 
-| Part                                   | Needs                                                  |
-| -------------------------------------- | ------------------------------------------------------ |
-| Combos, combo gaps, stock losses       | 1v1                                                    |
-| Neutral hits, edge guards, ledge traps | 1v1 on a stage with Dream Land's ground                |
-| Reachability verdicts                  | The above, and the recovering fighter is one of the 12 |
-| `stats`                                | 1v1; the counters that need the stage are left out     |
-| `desync`                               | Smash 64 (not Remix or 19XX), 1v1, at least 30 seconds |
+| Part                                   | Needs                                                    |
+| -------------------------------------- | -------------------------------------------------------- |
+| Combos, combo gaps, stock losses       | 1v1                                                      |
+| Neutral hits, edge guards, ledge traps | 1v1 on a stage with Dream Land's ground                  |
+| Reachability verdicts                  | The above, and the recovering fighter is one of the 12   |
+| Aerial landings and Z-cancels          | 1v1, one of the 12 fighters, Z-cancelling left to timing |
+| Timeline                               | Same as neutral hits                                     |
+| `stats`                                | 1v1; the counters that need the stage are left out       |
+| `desync`                               | Smash 64 (not Remix or 19XX), 1v1, at least 30 seconds   |
 
 "Dream Land's ground" means Dream Land, the stages with the same collision and blast zone, and the
 flat stages with the same ground, ledges and blast zone. Verdicts and move names cover the original
-12 fighters (US and Japanese versions).
+12 fighters (US and Japanese versions). Aerial landings leave out the Japanese Link and Kirby, whose
+aerial timings differ and are not confirmed yet.
 
 Edge-guard and recovery counters leave out situations that were hopeless from the start; the event
 list includes them, with `category: "hopeless"`.
@@ -233,8 +298,8 @@ danger zone (`edgeGuard.ts`), opening zones (`neutralHits.ts`) and recovery phys
 (`recoveryHeuristics.ts`).
 
 A fighter: add their recovery physics to `recoveryHeuristics.ts` and to `SUPPORTED_CHARACTERS`,
-their size to `characterSizes.ts`, their ledge reach to `ledgeGrabRange.ts`, and their moves to
-`neutralMoves.ts`.
+their size to `characterSizes.ts`, their ledge reach to `ledgeGrabRange.ts`, their moves to
+`neutralMoves.ts`, and their aerials' landing lag to `aerialLandings.ts`.
 
 ## Tests
 
