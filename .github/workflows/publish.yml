@@ -1,0 +1,50 @@
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - run: npm ci
+
+      # GitHub Release tags are the source of truth for published versions;
+      # package.json stays at 0.0.0-development in source control and is
+      # stamped from the release tag here right before publishing.
+      - name: Set package version from release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Release tag (${RELEASE_TAG}) must be semver prefixed with 'v' (e.g. v0.2.0 or v0.2.0-alpha.1)." >&2
+            exit 1
+          fi
+          VERSION="${RELEASE_TAG#v}"
+          npm version "${VERSION}" --no-git-tag-version --allow-same-version
+
+      # `prepublishOnly` builds dist/ and runs typecheck, tests, lint, and format checks.
+      # Uses npm Trusted Publishing (OIDC) with automatic provenance attestation.
+      - name: Publish to npm
+        env:
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "${IS_PRERELEASE}" = "true" ] || [[ "${PKG_VERSION}" == *-* ]]; then
+            npm publish --tag next
+          else
+            npm publish
+          fi
