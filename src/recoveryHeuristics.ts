@@ -9296,21 +9296,16 @@ function classifyImpl(
       // j=1 and j=0), using the decomp-decoded 1661_FTCaptainAnimFalconDiveEnd2.c joint1
       // (TransN) curve. Facing-independent -- confirmed against source.
       if (jumpsRemaining > 1) return null;
-      const outcomes = falconRecoveryOutcomes(
-        x,
-        y,
-        vx,
-        vy,
-        jumpsRemaining,
-        characterId === CHAR_FALCON_JP ? FALCON_JP : FALCON,
+      return toRecoveryVerdict(
+        falconRecoveryOutcomes(
+          x,
+          y,
+          vx,
+          vy,
+          jumpsRemaining,
+          characterId === CHAR_FALCON_JP ? FALCON_JP : FALCON,
+        ),
       );
-      // Keep dead classification gated until underside cliff-wall collision lands for
-      // Captain Falcon (without it, cliff wall-riding recoveries clip into Dream Land
-      // and look dead).
-      if (!outcomes.canReachStage && !outcomes.canReachLedge) {
-        return RecoveryVerdict.NotImplemented;
-      }
-      return toRecoveryVerdict(outcomes);
     }
     case CHAR_KIRBY:
     case CHAR_KIRBY_JP: {

@@ -9,6 +9,7 @@ import { DREAM_LAND_STAGE_ID } from "./stageGeometry.js";
 
 const FOX = 0x01;
 const SAMUS = 0x03;
+const FALCON = 0x07;
 const PIKACHU = 0x09;
 const {
   Idle,
@@ -214,6 +215,13 @@ describe("computeAttacks", () => {
       roles: ["neutral", "finisher"],
       finish: "no-return",
     });
+  });
+
+  it("can tell that Captain Falcon has no way back", () => {
+    const characters = [PIKACHU, FALCON];
+    expect(log(sentOffstage(-3000), { characters })[0]?.finish).toBe(
+      "no-return",
+    );
   });
 
   it("does not credit a death the opponent could have avoided", () => {

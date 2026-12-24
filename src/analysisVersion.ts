@@ -3,4 +3,4 @@
  * know when they are out of date. It carries on from the number rmgr-viewer used before the
  * library was split out.
  */
-export const ANALYSIS_VERSION = 23;
+export const ANALYSIS_VERSION = 24;
