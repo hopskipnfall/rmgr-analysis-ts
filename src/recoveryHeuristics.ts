@@ -1453,8 +1453,11 @@ const PIKA = {
   VEL_BAK_MUL: 0.2,
   END_WINDOW_FRAME: 9,
   VEL_Y_DIV: 9.0,
-  // Length of the SpecialAirHiEnd animation (2089_FTPikachuAnimUpSpecialAirEnd.c).
-  END_ANIM_FRAMES: 46,
+  // SpecialAirHiEnd physics frames: the 46-frame animation
+  // (2089_FTPikachuAnimUpSpecialAirEnd.c) changes status before its last one.
+  END_ANIM_FRAMES: 45,
+  // Drift after the end window (ftpikachuspecialhi.c, ftPikachuSpecialAirHiEndProcPhysics).
+  END_DRIFT_MUL: 0.5,
   FALLSPECIAL_DRIFT: 0.4,
   // Jump formula constants (243_PikachuMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.67,
@@ -1705,6 +1708,7 @@ function pikaFrictionDriftBound(vx: number): number {
 }
 
 const PIKA_HELPLESS_SPEED_MAX = PIKA.AIR_SPEED_MAX_X * PIKA.FALLSPECIAL_DRIFT;
+const PIKA_END_SPEED_MAX = PIKA.AIR_SPEED_MAX_X * PIKA.END_DRIFT_MUL;
 
 /** Upper bound on the frames from (y, vy) during which an outcome check can still fire. */
 function pikaFramesAboveOutcomeFloor(y: number, vy: number): number {
@@ -1728,7 +1732,7 @@ function pikaFramesAboveOutcomeFloor(y: number, vy: number): number {
 function pikaTailDriftBound(y: number, vx: number, vy: number): number {
   return (
     pikaFrictionDriftBound(vx) +
-    PIKA_HELPLESS_SPEED_MAX * pikaFramesAboveOutcomeFloor(y, vy)
+    PIKA_END_SPEED_MAX * pikaFramesAboveOutcomeFloor(y, vy)
   );
 }
 
@@ -1924,6 +1928,31 @@ function pikaSimulateEndAndBeyond(
   if (!pikaOutcomeStillReachable(x, pikaTailDriftBound(y, vx, vy))) {
     return { reachedLedge, reachedStage };
   }
+  // The rest of the end animation can be steered too, and the stick may change again once
+  // helpless.
+  for (const endStick of HELPLESS_STICKS) {
+    if (reachedLedge && reachedStage) break;
+    const tail = pikaSimulateEndTail(x, y, vx, vy, endStick);
+    reachedLedge ||= tail.reachedLedge;
+    reachedStage ||= tail.reachedStage;
+  }
+  return { reachedLedge, reachedStage };
+}
+
+/** End animation after the re-aim window with `endStick` held, then every helpless fall. */
+function pikaSimulateEndTail(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  endStick: number,
+): { reachedLedge: boolean; reachedStage: boolean } {
+  let x = x0;
+  let y = y0;
+  let vx = vx0;
+  let vy = vy0;
+  let reachedLedge = false;
+  let reachedStage = false;
   for (
     let frame = PIKA.END_WINDOW_FRAME;
     frame < PIKA.END_ANIM_FRAMES;
@@ -1934,7 +1963,13 @@ function pikaSimulateEndAndBeyond(
     if (vy <= 0 && prevY < -PIKA.CLIFFCATCH_Y)
       return { reachedLedge, reachedStage };
     vy = applyGravity(vy, PIKA.GRAVITY, PIKA.TVEL_BASE);
-    vx = applyFriction(vx, PIKA.AIR_FRICTION);
+    vx = clampAirVelXStickRange(
+      vx,
+      endStick,
+      PIKA.AIR_ACCEL * PIKA.END_DRIFT_MUL,
+      PIKA_END_SPEED_MAX,
+      PIKA.AIR_FRICTION,
+    );
     x += vx;
     y += vy;
     if (prevY < 0) {

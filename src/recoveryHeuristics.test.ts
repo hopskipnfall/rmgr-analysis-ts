@@ -1508,10 +1508,10 @@ describe("Pikachu: Dream Land underside hull collision", () => {
       "dead",
     );
 
-    // Moderately deep under center stage (y = -2500, j = 0): without hull collision, two upward
-    // zips (1650 + 1485 > 2500) would clip straight through the floor to "reaches-stage"; with
+    // Moderately deep under center stage (y = -2750, j = 0): without hull collision, two upward
+    // zips (1650 + 1485 > 2750) would clip straight through the floor to "reaches-stage"; with
     // Dream Land's solid hull, Pikachu must route around the corner and can only reach the ledge.
-    expect(classify(CHAR_PIKACHU, 0, -2500, 0, 0, 0, FALL_STATE, 1)).toBe(
+    expect(classify(CHAR_PIKACHU, 0, -2750, 0, 0, 0, FALL_STATE, 1)).toBe(
       "dead-if-ledge-occupied",
     );
   });
@@ -1856,7 +1856,6 @@ describe("up special length and phases", () => {
     );
   });
 
-
   // ftsamusspecialhi.c passes 0.5 to ftPhysicsClampAirVelXStickRange as the acceleration.
   it("Samus: the stick takes her to Screw Attack's drift cap at once", () => {
     expect(classify(0x03, -3886, -494, -30, -5, 0, FALL_STATE, 1)).toBe(
@@ -1867,11 +1866,17 @@ describe("up special length and phases", () => {
     );
   });
 
-
   it("Falcon: helpless after Falcon Dive with the clamp and air friction", () => {
     expect(classify(0x07, -4828, 532, -30, -10, 0, FALL_STATE, 1)).toBe(
       "dead-if-ledge-occupied",
     );
     expect(classify(0x07, -5425, -430, 25, -5, 0, FALL_STATE, 1)).toBe("dead");
+  });
+
+  // ftPikachuSpecialAirHiEndProcPhysics drifts at half rate after the re-aim window.
+  it("Pikachu: the stick steers the end of Quick Attack", () => {
+    expect(classify(0x09, -678, -3135, 10, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
   });
 });

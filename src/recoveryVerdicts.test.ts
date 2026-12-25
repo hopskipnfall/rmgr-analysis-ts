@@ -136,14 +136,14 @@ describe("computeRecoveryVerdictSpans below-stage zone handling", () => {
         characterId: CHAR_PIKACHU,
         state: ACTION_STATE_HITSTUN,
         x: 0,
-        y: -2450,
+        y: -2700,
         hitstun: 5,
       }),
       makeFrame(1, ONSTAGE, {
         characterId: CHAR_PIKACHU,
         state: ACTION_STATE_TUMBLE,
         x: 0,
-        y: -2500,
+        y: -2750,
         hitstun: 0,
       }),
     ];
@@ -292,14 +292,14 @@ describe("computeRecoveryVerdictSpans below-stage zone handling", () => {
         characterId: CHAR_PIKACHU,
         state: ACTION_STATE_HITSTUN,
         x: 0,
-        y: -2450,
+        y: -2700,
         hitstun: 5,
       }),
       makeFrame(1, ONSTAGE, {
         characterId: CHAR_PIKACHU,
         state: 0x0eb, // SpecialAirHiStart
         x: 0,
-        y: -2500,
+        y: -2750,
         hitstun: 0,
       }),
     ];
