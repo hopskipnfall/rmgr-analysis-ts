@@ -1235,15 +1235,19 @@ function linkSimulateUpB(
       }
     }
   }
+  const cap = attrs.AIR_SPEED_MAX_X * attrs.FALLSPECIAL_DRIFT;
+  vx = clampMagnitude(vx, cap);
   for (let frame = 0; frame < MAX_HELPLESS_FRAMES; frame++) {
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
-    vx = clampAirVelX(
+    // Link has no air friction.
+    vx = clampAirVelXStickRange(
       vx,
       targetLr * STICK_TOWARD,
-      attrs.AIR_ACCEL * attrs.FALLSPECIAL_DRIFT,
-      attrs.AIR_SPEED_MAX_X,
+      attrs.AIR_ACCEL,
+      cap,
+      0,
     );
     x += vx;
     y += vy;
