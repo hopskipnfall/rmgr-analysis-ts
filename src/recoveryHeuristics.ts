@@ -568,6 +568,8 @@ const MAX_HELPLESS_FRAMES = 400;
  * (all 737 bottom-blast-zone deaths in the reference corpus happened between y = -3322 and -3500).
  */
 const DEATH_Y = DREAM_LAND_BLAST_ZONE.bottomY;
+/** Sticks tried for a whole helpless fall by the moves whose search has no drift direction. */
+const HELPLESS_STICKS = [STICK_TOWARD, -STICK_TOWARD, 0];
 
 // ---------------------------------------------------------------------------
 // Closed-form replacements for the per-frame simulation primitives above
@@ -1086,7 +1088,9 @@ const LINK = {
   // the script's WaitAsync(N) arguments are ABSOLUTE animation frames, not deltas, and summing
   // them gives 45. Confirmed against 120 real JP Link Spin Attacks (low gravity ends ~frame 10).
   SPINATTACK_GRAVITY_SWITCH_FRAME: 12,
-  SPINATTACK_DURATION_FRAMES: 161,
+  // SpecialAirHi frames before FallSpecial: the 100-frame animation
+  // (1250_FTLinkAnimUpSpecialAir.c) changes status before its last physics step.
+  SPINATTACK_DURATION_FRAMES: 99,
   FALLSPECIAL_DRIFT: 0.6,
   MAX_DELAY_FRAMES: 90,
   // Jump formula constants (225_LinkMain.c), for jumpsRemaining === 1.
@@ -1235,15 +1239,19 @@ function linkSimulateUpB(
       }
     }
   }
+  const cap = attrs.AIR_SPEED_MAX_X * attrs.FALLSPECIAL_DRIFT;
+  vx = clampMagnitude(vx, cap);
   for (let frame = 0; frame < MAX_HELPLESS_FRAMES; frame++) {
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
-    vx = clampAirVelX(
+    // Link has no air friction.
+    vx = clampAirVelXStickRange(
       vx,
       targetLr * STICK_TOWARD,
-      attrs.AIR_ACCEL * attrs.FALLSPECIAL_DRIFT,
-      attrs.AIR_SPEED_MAX_X,
+      attrs.AIR_ACCEL,
+      cap,
+      0,
     );
     x += vx;
     y += vy;
@@ -1445,6 +1453,11 @@ const PIKA = {
   VEL_BAK_MUL: 0.2,
   END_WINDOW_FRAME: 9,
   VEL_Y_DIV: 9.0,
+  // SpecialAirHiEnd physics frames: the 46-frame animation
+  // (2089_FTPikachuAnimUpSpecialAirEnd.c) changes status before its last one.
+  END_ANIM_FRAMES: 45,
+  // Drift after the end window (ftpikachuspecialhi.c, ftPikachuSpecialAirHiEndProcPhysics).
+  END_DRIFT_MUL: 0.5,
   FALLSPECIAL_DRIFT: 0.4,
   // Jump formula constants (243_PikachuMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.67,
@@ -1689,9 +1702,38 @@ const PIKA_FULL_REAIM_GRID = pikaFullReAimGrid();
 const PIKA_PRUNE_MARGIN = 1.0;
 const PIKA_OUTCOME_ABS_X_MAX = LEDGE_R_X + PIKA.CLIFFCATCH_X;
 /** Upper bound on total future |dx| while vx only decays by AIR_FRICTION per frame (the end window
- * and the helpless-fall tail both do exactly that): sum_k max(v - f*k, 0) <= v^2 / (2f). */
+ * and the rest of the end animation do exactly that): sum_k max(v - f*k, 0) <= v^2 / (2f). */
 function pikaFrictionDriftBound(vx: number): number {
   return (vx * vx) / (2 * PIKA.AIR_FRICTION);
+}
+
+const PIKA_HELPLESS_SPEED_MAX = PIKA.AIR_SPEED_MAX_X * PIKA.FALLSPECIAL_DRIFT;
+const PIKA_END_SPEED_MAX = PIKA.AIR_SPEED_MAX_X * PIKA.END_DRIFT_MUL;
+
+/** Upper bound on the frames from (y, vy) during which an outcome check can still fire. */
+function pikaFramesAboveOutcomeFloor(y: number, vy: number): number {
+  const rising = Math.max(vy, 0);
+  // The end window can lift by up to (VEL_Y_DIV - 1) * vy before gravity takes over.
+  const rise =
+    (PIKA.VEL_Y_DIV - 1) * rising +
+    (rising * rising) / (2 * PIKA.GRAVITY) +
+    rising;
+  const drop = Math.max(y + rise + PIKA.CLIFFCATCH_Y, 0);
+  return (
+    PIKA.END_WINDOW_FRAME +
+    Math.ceil(rising / PIKA.GRAVITY) +
+    Math.ceil(PIKA.TVEL_BASE / PIKA.GRAVITY) +
+    Math.ceil(drop / PIKA.TVEL_BASE) +
+    1
+  );
+}
+
+/** Upper bound on |dx| through the end window, end animation and a steered helpless fall. */
+function pikaTailDriftBound(y: number, vx: number, vy: number): number {
+  return (
+    pikaFrictionDriftBound(vx) +
+    PIKA_END_SPEED_MAX * pikaFramesAboveOutcomeFloor(y, vy)
+  );
 }
 
 /**
@@ -1743,13 +1785,12 @@ function pikaSimulateEndAndBeyond(
   let x = x0;
   let y = y0;
 
-  // Exact prune (see PIKA_PRUNE_MARGIN's block): with the second zip already spent, everything
-  // left is deterministic -- the end window then the helpless tail, both only decaying vx by
-  // AIR_FRICTION -- so if that can't carry the body back within outcome range, the result is
-  // already known to be {false, false}.
+  // Exact prune (see PIKA_PRUNE_MARGIN's block): with the second zip already spent, only the
+  // end window, end animation and helpless fall are left, so if even full steering can't carry
+  // the body back within outcome range, the result is already known to be {false, false}.
   if (
     usedSecondZip &&
-    !pikaOutcomeStillReachable(x, pikaFrictionDriftBound(vx))
+    !pikaOutcomeStillReachable(x, pikaTailDriftBound(y, vx, vy))
   ) {
     return { reachedLedge: false, reachedStage: false };
   }
@@ -1827,9 +1868,9 @@ function pikaSimulateEndAndBeyond(
     for (const { angle, magnitude } of reAimCandidates) {
       if (reachedLedge && reachedStage) break;
       const testAngle = angle === "straight_up" ? Math.PI / 2 : angle;
-      const rawDiff =
-        ((testAngle - firstZipAngle + Math.PI) % (2 * Math.PI)) - Math.PI;
-      const diff = Math.abs(rawDiff);
+      // The unsigned angle between the two sticks, as syVectorAngleDiff3D gives it.
+      const turn = Math.abs(testAngle - firstZipAngle) % (2 * Math.PI);
+      const diff = Math.min(turn, 2 * Math.PI - turn);
       if (diff <= PIKA.ANGLE_DIFF_MIN) continue;
       const zip = pikaSimulateZip(x, y, angle, magnitude, true);
       if (
@@ -1862,9 +1903,9 @@ function pikaSimulateEndAndBeyond(
 
   if (reachedLedge && reachedStage) return { reachedLedge, reachedStage };
 
-  // Also try NOT re-aiming at all (letting the window close, or already used it): full gravity +
-  // halved drift, then helpless fall. Tried unconditionally alongside whatever the re-aim search
-  // found, per this function's own doc comment above.
+  // Also try NOT re-aiming at all (letting the window close, or already used it): the rest of
+  // the end animation, then helpless fall. Tried unconditionally alongside whatever the re-aim
+  // search found, per this function's own doc comment above.
   //
   // NOT converted to evaluatePhase, unlike DK -- see this function's section header. The Python
   // port did convert this tail and reported a real speedup there, but measured directly here (real
@@ -1881,21 +1922,54 @@ function pikaSimulateEndAndBeyond(
   // majority non-pathological case that got worse. Kept frame-stepped until/unless evaluatePhase
   // itself gets cheap enough (e.g. non-closure-based) to win here too.
   //
-  // Both exits below are exact prunes (see PIKA_PRUNE_MARGIN's block): every way out of this loop
-  // other than an outcome returns the current flags unchanged, so once no future frame can
-  // produce an outcome, returning now gives the identical result.
-  if (!pikaOutcomeStillReachable(x, pikaFrictionDriftBound(vx))) {
+  // The exits below are exact prunes (see PIKA_PRUNE_MARGIN's block): every way out of these
+  // loops other than an outcome leaves the flags unchanged, so once no future frame can produce
+  // an outcome, returning now gives the identical result.
+  if (!pikaOutcomeStillReachable(x, pikaTailDriftBound(y, vx, vy))) {
     return { reachedLedge, reachedStage };
   }
-  for (let frame = 0; frame < PIKA.MAX_HELPLESS_FRAMES; frame++) {
+  // The rest of the end animation can be steered too, and the stick may change again once
+  // helpless.
+  for (const endStick of HELPLESS_STICKS) {
+    if (reachedLedge && reachedStage) break;
+    const tail = pikaSimulateEndTail(x, y, vx, vy, endStick);
+    reachedLedge ||= tail.reachedLedge;
+    reachedStage ||= tail.reachedStage;
+  }
+  return { reachedLedge, reachedStage };
+}
+
+/** End animation after the re-aim window with `endStick` held, then every helpless fall. */
+function pikaSimulateEndTail(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  endStick: number,
+): { reachedLedge: boolean; reachedStage: boolean } {
+  let x = x0;
+  let y = y0;
+  let vx = vx0;
+  let vy = vy0;
+  let reachedLedge = false;
+  let reachedStage = false;
+  for (
+    let frame = PIKA.END_WINDOW_FRAME;
+    frame < PIKA.END_ANIM_FRAMES;
+    frame++
+  ) {
     const prevX = x;
     const prevY = y;
-    // Falling (applyGravity keeps a non-positive vy non-positive) and already below the lowest
-    // height any outcome check can fire from.
     if (vy <= 0 && prevY < -PIKA.CLIFFCATCH_Y)
       return { reachedLedge, reachedStage };
     vy = applyGravity(vy, PIKA.GRAVITY, PIKA.TVEL_BASE);
-    vx = applyFriction(vx, PIKA.AIR_FRICTION);
+    vx = clampAirVelXStickRange(
+      vx,
+      endStick,
+      PIKA.AIR_ACCEL * PIKA.END_DRIFT_MUL,
+      PIKA_END_SPEED_MAX,
+      PIKA.AIR_FRICTION,
+    );
     x += vx;
     y += vy;
     if (prevY < 0) {
@@ -1939,7 +2013,82 @@ function pikaSimulateEndAndBeyond(
     }
     if (y < DEATH_Y) return { reachedLedge, reachedStage };
   }
+
+  vx = clampMagnitude(vx, PIKA_HELPLESS_SPEED_MAX);
+  for (const stickX of HELPLESS_STICKS) {
+    if (reachedLedge && reachedStage) break;
+    const outcome = pikaSimulateHelpless(x, y, vx, vy, stickX);
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  }
   return { reachedLedge, reachedStage };
+}
+
+function pikaSimulateHelpless(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  stickX: number,
+): Outcome {
+  let x = x0;
+  let y = y0;
+  let vx = vx0;
+  let vy = vy0;
+  for (let frame = 0; frame < PIKA.MAX_HELPLESS_FRAMES; frame++) {
+    const prevX = x;
+    const prevY = y;
+    // Falling (applyGravity keeps a non-positive vy non-positive) and already below the lowest
+    // height any outcome check can fire from.
+    if (vy <= 0 && prevY < -PIKA.CLIFFCATCH_Y) return null;
+    vy = applyGravity(vy, PIKA.GRAVITY, PIKA.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      stickX,
+      PIKA.AIR_ACCEL,
+      PIKA_HELPLESS_SPEED_MAX,
+      PIKA.AIR_FRICTION,
+    );
+    x += vx;
+    y += vy;
+    if (prevY < 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_PIKACHU,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    const outcome = outcomeThisFrame(
+      prevX,
+      prevY,
+      x,
+      y,
+      PIKA.CLIFFCATCH_X,
+      PIKA.CLIFFCATCH_Y,
+    );
+    if (outcome) return outcome;
+    if (prevY >= 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_PIKACHU,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (y < DEATH_Y) return null;
+  }
+  return null;
 }
 
 // Canonical double-Quick-Attack probe: diagonal zip1, horizontal re-aim zip2, release to neutral
@@ -2191,13 +2340,18 @@ const SAMUS = {
   TVEL_BASE: 42.0,
   AIR_ACCEL: 0.03,
   AIR_SPEED_MAX_X: 28.0,
+  AIR_FRICTION: 0.3,
   CLIFFCATCH_X: 440.0,
   CLIFFCATCH_Y: 550.0,
   SCREWATTACK_VEL_Y_BASE: 62.0,
+  // Passed to ftPhysicsClampAirVelXStickRange as the acceleration per unit of stick,
+  // not as a multiplier on AIR_ACCEL.
   SCREWATTACK_DRIFT_MUL: 0.5,
   SCREWATTACK_DRIFT_CLAMP: 20.0,
   FALLSPECIAL_DRIFT: 0.66,
-  MOVE_DURATION_FRAMES: 32,
+  // The 48-frame animation (1098_FTSamusAnimScrewAttackAir.c) changes status before
+  // its last physics step.
+  MOVE_DURATION_FRAMES: 47,
   MAX_DELAY_FRAMES: 90,
   // Jump formula constants (217_SamusMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.5,
@@ -2223,7 +2377,7 @@ function samusSimulateScrewAttack(
     vx = clampAirVelX(
       vx,
       targetLr * STICK_TOWARD,
-      SAMUS.AIR_ACCEL * SAMUS.SCREWATTACK_DRIFT_MUL,
+      SAMUS.SCREWATTACK_DRIFT_MUL,
       SAMUS.SCREWATTACK_DRIFT_CLAMP,
     );
     x += vx;
@@ -2264,15 +2418,18 @@ function samusSimulateScrewAttack(
       }
     }
   }
+  const cap = SAMUS.AIR_SPEED_MAX_X * SAMUS.FALLSPECIAL_DRIFT;
+  vx = clampMagnitude(vx, cap);
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, SAMUS.GRAVITY, SAMUS.TVEL_BASE);
-    vx = clampAirVelX(
+    vx = clampAirVelXStickRange(
       vx,
       targetLr * STICK_TOWARD,
-      SAMUS.AIR_ACCEL * SAMUS.FALLSPECIAL_DRIFT,
-      SAMUS.TVEL_BASE,
+      SAMUS.AIR_ACCEL,
+      cap,
+      SAMUS.AIR_FRICTION,
     );
     x += vx;
     y += vy;
@@ -2432,6 +2589,7 @@ const DK = {
   TVEL_BASE: 56.0,
   AIR_ACCEL: 0.025, // general (pre-press) air control, NOT the move-specific value below
   AIR_SPEED_MAX_X: 30.0,
+  AIR_FRICTION: 0.3,
   CLIFFCATCH_X: 500.0,
   CLIFFCATCH_Y: 600.0,
   SPINNINGKONG_AIR_VEL_Y: 20.3,
@@ -2441,7 +2599,9 @@ const DK = {
   SPINNINGKONG_END_GRAVITY_MUL: 1.0,
   SPINNINGKONG_FALLSPECIAL_DRIFT: 1.0,
   GRAVITY_SWITCH_FRAME: 57,
-  MOVE_DURATION_FRAMES: 73,
+  // The 100-frame animation (941_FTDonkeyAnimSpinningKongAir.c) changes status before
+  // its last physics step. The hitbox script ends at 73, but the move's physics carry on.
+  MOVE_DURATION_FRAMES: 99,
   MAX_DELAY_FRAMES: 90,
   // Jump formula constants (213_DonkeyMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.47,
@@ -2646,19 +2806,75 @@ function dkSimulateSpinningKong(
   }
 
   const [x, y, vx, vy] = phase.endState!;
-  const final = dkEvaluatePhase(
-    x,
-    y,
-    vx,
-    vy,
-    DK.GRAVITY,
-    DK.TVEL_BASE,
-    targetLr,
-    DK.SPINNINGKONG_AIR_ACCEL,
-    DK.SPINNINGKONG_AIR_VEL_MAX * DK.SPINNINGKONG_FALLSPECIAL_DRIFT,
-    MAX_HELPLESS_FRAMES,
-  );
-  return final.outcome;
+  return dkSimulateHelpless(x, y, vx, vy, targetLr);
+}
+
+/** Frame-stepped because the stick, its clamp and then friction don't make one velocity ramp. */
+function dkSimulateHelpless(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  targetLr: 1 | -1,
+): Outcome {
+  const cap = DK.AIR_SPEED_MAX_X * DK.SPINNINGKONG_FALLSPECIAL_DRIFT;
+  let x = x0;
+  let y = y0;
+  let vx = clampMagnitude(vx0, cap);
+  let vy = vy0;
+  for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
+    const prevX = x;
+    const prevY = y;
+    // Falling and below the lowest height any outcome check can fire from.
+    if (vy <= 0 && prevY < -DK.CLIFFCATCH_Y) return null;
+    vy = applyGravity(vy, DK.GRAVITY, DK.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      targetLr * STICK_TOWARD,
+      DK.AIR_ACCEL,
+      cap,
+      DK.AIR_FRICTION,
+    );
+    x += vx;
+    y += vy;
+    if (prevY < 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_HEAVY,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    const outcome = outcomeThisFrame(
+      prevX,
+      prevY,
+      x,
+      y,
+      DK.CLIFFCATCH_X,
+      DK.CLIFFCATCH_Y,
+    );
+    if (outcome) return outcome;
+    if (prevY >= 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_HEAVY,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (y < DEATH_Y) return null;
+  }
+  return null;
 }
 
 function dkRecoveryOutcomes(
@@ -2786,56 +3002,7 @@ export function dkSimulateSpinningKongFrameStepped(
     }
     if (y < DEATH_Y) return null;
   }
-  for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
-    const prevX = x;
-    const prevY = y;
-    vy = applyGravity(vy, DK.GRAVITY, DK.TVEL_BASE);
-    vx = clampAirVelX(
-      vx,
-      targetLr * STICK_TOWARD,
-      DK.SPINNINGKONG_AIR_ACCEL,
-      DK.SPINNINGKONG_AIR_VEL_MAX * DK.SPINNINGKONG_FALLSPECIAL_DRIFT,
-    );
-    x += vx;
-    y += vy;
-    if (prevY < 0) {
-      const coll = resolveDreamLandUndersideCollision(
-        prevX,
-        prevY,
-        x,
-        y,
-        HULL_HEAVY,
-      );
-      if (coll.collided) {
-        x = coll.x;
-        y = coll.y;
-      }
-    }
-    const outcome = outcomeThisFrame(
-      prevX,
-      prevY,
-      x,
-      y,
-      DK.CLIFFCATCH_X,
-      DK.CLIFFCATCH_Y,
-    );
-    if (outcome) return outcome;
-    if (prevY >= 0) {
-      const coll = resolveDreamLandUndersideCollision(
-        prevX,
-        prevY,
-        x,
-        y,
-        HULL_HEAVY,
-      );
-      if (coll.collided) {
-        x = coll.x;
-        y = coll.y;
-      }
-    }
-    if (y < DEATH_Y) return null;
-  }
-  return null;
+  return dkSimulateHelpless(x, y, vx, vy, targetLr);
 }
 
 /** TEST-ONLY frame-stepped oracle: see dkSimulateSpinningKongFrameStepped's doc comment. The
@@ -2933,7 +3100,7 @@ export function dkRecoveryOutcomesFrameStepped(
 // ---------------------------------------------------------------------------
 // Fox — Firefox, 0 jumps only (fox_recovery_sim.py)
 //
-// No delay-search fix needed here: Fox's hold phase is a MANDATORY fixed 35-frame windup with
+// No delay-search fix needed here: Fox's start and hold are a MANDATORY fixed 42-frame windup with
 // no timing choice at all (unlike DK/Samus, which press immediately by default), so there's no
 // "should I wait longer" decision to search over.
 // ---------------------------------------------------------------------------
@@ -2945,7 +3112,10 @@ const FOX = {
   AIR_SPEED_MAX_X: 36.0,
   CLIFFCATCH_X: 400.0,
   CLIFFCATCH_Y: 400.0,
-  LAUNCH_DELAY: 35,
+  // Physics frames from activation to the dash: 7 of SpecialAirHiStart (the 8-frame
+  // animation, 785_FTFoxAnimFireFoxStartAerial.c), then FTFOX_FIREFOX_LAUNCH_DELAY = 35 of
+  // Hold. The gravity delay runs across both.
+  LAUNCH_DELAY: 42,
   GRAVITY_DELAY: 15,
   HOLD_GRAVITY: 0.5,
   FIREFOX_VEL: 115.0,
@@ -2953,6 +3123,7 @@ const FOX = {
   DECELERATE_DELAY: 2,
   DECELERATE_VEL: 3.03571438789,
   AIR_FRICTION: 0.3,
+  FALLSPECIAL_DRIFT: 1.0,
   // Jump formula constants (209_FoxMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 1.0,
   JUMP_HEIGHT_BASE: 23.0,
@@ -3027,7 +3198,15 @@ function foxSimulateHold(
   return { outcome: null, x, y, vx };
 }
 
-function foxSimulateDash(x0: number, y0: number, angle: number): Outcome {
+function foxSimulateDash(
+  x0: number,
+  y0: number,
+  angle: number,
+): { reachedLedge: boolean; reachedStage: boolean } {
+  const flags = (outcome: Outcome) => ({
+    reachedLedge: outcome === "ledge" || outcome === "both",
+    reachedStage: outcome === "stage" || outcome === "both",
+  });
   let dashAngle = angle;
   let vx = Math.cos(dashAngle) * FOX.FIREFOX_VEL;
   let vy = Math.sin(dashAngle) * FOX.FIREFOX_VEL;
@@ -3069,7 +3248,7 @@ function foxSimulateDash(x0: number, y0: number, angle: number): Outcome {
       FOX.CLIFFCATCH_X,
       FOX.CLIFFCATCH_Y,
     );
-    if (outcome) return outcome;
+    if (outcome) return flags(outcome);
     if (prevY >= 0) {
       const coll = resolveDreamLandUndersideCollision(
         prevX,
@@ -3101,14 +3280,46 @@ function foxSimulateDash(x0: number, y0: number, angle: number): Outcome {
         }
       }
     }
-    if (y < DEATH_Y) return null;
+    if (y < DEATH_Y) return flags(null);
   }
+  // The end animation drifts like the helpless fall, and the dash leaves less speed than
+  // either cap, so one steered fall covers both.
+  vx = clampMagnitude(vx, FOX.AIR_SPEED_MAX_X * FOX.FALLSPECIAL_DRIFT);
+  const reached = flags(null);
+  for (const stickX of HELPLESS_STICKS) {
+    if (reached.reachedLedge && reached.reachedStage) break;
+    const found = flags(foxSimulateHelpless(x, y, vx, vy, stickX));
+    reached.reachedLedge ||= found.reachedLedge;
+    reached.reachedStage ||= found.reachedStage;
+  }
+  return reached;
+}
+
+function foxSimulateHelpless(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  stickX: number,
+): Outcome {
+  let x = x0;
+  let y = y0;
+  let vx = vx0;
+  let vy = vy0;
+  const cap = FOX.AIR_SPEED_MAX_X * FOX.FALLSPECIAL_DRIFT;
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
     const prevX = x;
     const prevY = y;
-    vy -= FOX.GRAVITY;
-    if (vy < -FOX.TVEL_BASE) vy = -FOX.TVEL_BASE;
-    vx = applyFriction(vx, FOX.AIR_FRICTION);
+    // Falling and below the lowest height any outcome check can fire from.
+    if (vy <= 0 && prevY < -FOX.CLIFFCATCH_Y) return null;
+    vy = applyGravity(vy, FOX.GRAVITY, FOX.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      stickX,
+      FOX.AIR_ACCEL,
+      cap,
+      FOX.AIR_FRICTION,
+    );
     x += vx;
     y += vy;
     if (prevY < 0) {
@@ -3175,9 +3386,9 @@ function foxTryActivation(
   for (let i = 0; i < FOX.ANGLE_STEPS; i++) {
     if (reachedLedge && reachedStage) break;
     const angle = (2 * Math.PI * i) / FOX.ANGLE_STEPS;
-    const outcome = foxSimulateDash(held.x, held.y, angle);
-    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-    if (outcome === "stage" || outcome === "both") reachedStage = true;
+    const dash = foxSimulateDash(held.x, held.y, angle);
+    reachedLedge ||= dash.reachedLedge;
+    reachedStage ||= dash.reachedStage;
   }
   return { reachedLedge, reachedStage };
 }
@@ -3758,22 +3969,24 @@ function falconSimulateDiveAndBeyond(
     if (y < DEATH_Y) return null;
   }
 
-  // FallSpecial: ordinary gravity/tvel, drift via the standard clampAirVelX formula (a different,
-  // lower cap than the dive's own -- FALLSPECIAL_DRIFT=0.72 vs FALCONDIVE_AIR_SPEED_MAX_MUL=0.8),
-  // stick still held toward the target. Frame 63's combined vel_air.x (specialVelX + transNZ)
-  // carries over into FallSpecial, where clampAirVelX decays it toward fallSpecialCap.
-  let vx = specialVelX + targetLr * FALCON_DIVE_FORWARD_DZ;
-  let vy = FALCON_DIVE_FINAL_VY;
+  // FallSpecial: the last dive frame's combined vel_air.x carries over, clamped at once to
+  // the helpless cap (lower than the dive's own), then stick drift and air friction.
   const fallSpecialCap = attrs.AIR_SPEED_MAX_X * attrs.FALLSPECIAL_DRIFT;
+  let vx = clampMagnitude(
+    specialVelX + targetLr * FALCON_DIVE_FORWARD_DZ,
+    fallSpecialCap,
+  );
+  let vy = FALCON_DIVE_FINAL_VY;
   for (let i = 0; i < 1000; i++) {
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
-    vx = clampAirVelX(
+    vx = clampAirVelXStickRange(
       vx,
       targetLr * STICK_TOWARD,
       attrs.AIR_ACCEL,
       fallSpecialCap,
+      attrs.AIR_FRICTION,
     );
     x += vx;
     y += vy;
@@ -6515,16 +6728,16 @@ const NESS_PKT1_DENSE_TEMPLATES: readonly (readonly [
 // Reused scratch buffers for Ness's deterministic Start + Hold trajectory
 // covering the full `WPPKTHUNDER_LIFETIME = 160` frames.
 const nessHoldX = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 const nessHoldY = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 const nessHoldVx = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 const nessHoldVy = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 
 function nessStepAirVx(vx: number, stickX: number): number {
@@ -7020,7 +7233,8 @@ function nessSimulatePkt2(
 }
 
 /**
- * Fills `nessHoldX/Y/Vx/Vy` for `Start` (23f) + `Hold` (up to `WPPKTHUNDER_LIFETIME = 160`f),
+ * Fills `nessHoldX/Y/Vx/Vy` for `Start` (23f) + `Hold` (up to `WPPKTHUNDER_LIFETIME = 160`f
+ * plus the end delay),
  * records any direct Start/Hold stage/ledge contact, and returns the last alive step `maxK`.
  */
 function nessPopulateHoldTrajectory(
@@ -7031,7 +7245,9 @@ function nessPopulateHoldTrajectory(
   record: (outcome: Outcome, ledgeLegal: boolean) => void,
   isDone: () => boolean,
 ): number {
-  const maxSteps = NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME;
+  // Hold outlasts the thunder by the end delay.
+  const maxSteps =
+    NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US;
   let x = x0;
   let y = y0;
   let vx = vx0 / 2.0;
@@ -7181,8 +7397,20 @@ function nessSimulatePkt1Constructive(
   );
   if (isDone()) return;
 
+  // Let the thunder expire: the latest, and so longest-drifting, missed exit.
+  nessSimulateMissedPkt1(
+    maxK,
+    NESS.PKT1_LIFETIME,
+    endDelay,
+    targetLr,
+    facingDirection,
+    record,
+  );
+  if (isDone()) return;
+
   const minHitK = NESS.PKT_START_FRAMES + NESS.PKT_JIBAKU_DELAY;
   if (maxK < minHitK) return;
+  const lastHitK = Math.min(maxK, NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME);
 
   const hitYMin = nessHoldY[minHitK]!;
   if (hitYMin + NESS.PKT2_MAX_TRAVEL + NESS_PKT2_MAX_POST_RISE < targetY)
@@ -7203,8 +7431,8 @@ function nessSimulatePkt1Constructive(
     );
     return;
   }
-  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[maxK]!);
-  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[maxK]!);
+  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
+  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
   if (nxLo > openAirMarginX || nxHi < -openAirMarginX) {
     const maxReachAll = nessMaxPkt2OpenAirHorizReach(hitYMin, targetY);
     if (nxLo > openAirMarginX && nxLo - maxReachAll > safeTargetX) return;
@@ -7214,7 +7442,7 @@ function nessSimulatePkt1Constructive(
   // If PKT1 crashes on frame 0 (e.g., spawned inside stage), Ness still gets
   // missed-PKT1 `END_DELAY -> End -> FallSpecial`.
   let sawMissedPkt1 = false;
-  const maxH = maxK - NESS.PKT_START_FRAMES;
+  const maxH = lastHitK - NESS.PKT_START_FRAMES;
   const triedFastBuckets =
     mode === NessSearchMode.Fast ? new Set<number>() : null;
 
@@ -7968,22 +8196,18 @@ function nessSimulatePkt1UpperBound(
   );
   if (isDone()) return;
 
-  // Missed-PKT1 earliest possible exit (`hitH = 0` gives earliest FallSpecial)
-  // in both FallSpecial drift directions.
-  nessSimulateMissedPkt1(maxK, 0, endDelay, targetLr, facingDirection, record);
-  if (isDone()) return;
-  nessSimulateMissedPkt1(
-    maxK,
-    0,
-    endDelay,
-    targetLr === 1 ? -1 : 1,
-    facingDirection,
-    record,
-  );
-  if (isDone()) return;
+  // Missed-PKT1 exits, earliest (`hitH = 0`) and thunder expiry, in both FallSpecial drift
+  // directions.
+  for (const hitH of [0, NESS.PKT1_LIFETIME]) {
+    for (const lr of [targetLr, targetLr === 1 ? -1 : 1] as const) {
+      nessSimulateMissedPkt1(maxK, hitH, endDelay, lr, facingDirection, record);
+      if (isDone()) return;
+    }
+  }
 
   const minHitK = NESS.PKT_START_FRAMES + NESS.PKT_JIBAKU_DELAY;
   if (maxK < minHitK) return;
+  const lastHitK = Math.min(maxK, NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME);
 
   const hitYMin = nessHoldY[minHitK]!;
   const afterStageOnly = isLedgeReached();
@@ -8004,8 +8228,8 @@ function nessSimulatePkt1UpperBound(
   if (nessPkt1GuaranteedHitsFlatCeiling(spawnX, spawnY)) return;
 
   // Exact O(1) Hold-range open-air horizontal prune (nessHoldX is monotone in k).
-  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[maxK]!);
-  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[maxK]!);
+  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
+  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
   if (nxLo > openAirMarginX || nxHi < -openAirMarginX) {
     const maxReachAll = nessMaxPkt2OpenAirHorizReach(hitYMin, afterTargetY);
     if (nxLo > openAirMarginX && nxLo - maxReachAll > safeAfterTargetX) {
@@ -8017,7 +8241,7 @@ function nessSimulatePkt1UpperBound(
   }
 
   const fallSpecialCap = NESS.AIR_SPEED_MAX_X * NESS.PKT2_FALLSPECIAL_DRIFT;
-  const maxH = maxK - NESS.PKT_START_FRAMES;
+  const maxH = lastHitK - NESS.PKT_START_FRAMES;
   for (let h = NESS.PKT_JIBAKU_DELAY; h <= maxH; h++) {
     if (isDone()) return;
     const k = NESS.PKT_START_FRAMES + h;
