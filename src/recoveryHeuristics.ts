@@ -2309,6 +2309,8 @@ const SAMUS = {
   CLIFFCATCH_X: 440.0,
   CLIFFCATCH_Y: 550.0,
   SCREWATTACK_VEL_Y_BASE: 62.0,
+  // Passed to ftPhysicsClampAirVelXStickRange as the acceleration per unit of stick,
+  // not as a multiplier on AIR_ACCEL.
   SCREWATTACK_DRIFT_MUL: 0.5,
   SCREWATTACK_DRIFT_CLAMP: 20.0,
   FALLSPECIAL_DRIFT: 0.66,
@@ -2340,7 +2342,7 @@ function samusSimulateScrewAttack(
     vx = clampAirVelX(
       vx,
       targetLr * STICK_TOWARD,
-      SAMUS.AIR_ACCEL * SAMUS.SCREWATTACK_DRIFT_MUL,
+      SAMUS.SCREWATTACK_DRIFT_MUL,
       SAMUS.SCREWATTACK_DRIFT_CLAMP,
     );
     x += vx;

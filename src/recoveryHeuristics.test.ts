@@ -1855,4 +1855,15 @@ describe("up special length and phases", () => {
       "reaches-stage",
     );
   });
+
+
+  // ftsamusspecialhi.c passes 0.5 to ftPhysicsClampAirVelXStickRange as the acceleration.
+  it("Samus: the stick takes her to Screw Attack's drift cap at once", () => {
+    expect(classify(0x03, -3886, -494, -30, -5, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x03, -3064, -775, -15, -15, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
 });
