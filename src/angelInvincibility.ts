@@ -27,7 +27,7 @@ export interface AngelInvincibilityEvent {
   readonly oppPort: PortIndex;
   /** Damage taken by the opponent during this angel protection window. */
   readonly damageTaken?: number;
-  /** Hits taken by the opponent during this angel protection window. */
+  /** Combos that hit the opponent during this angel protection window. */
   readonly hitsTaken?: number;
 }
 
@@ -97,22 +97,27 @@ export function computeAngelInvincibilityEvents(
         );
         const endFrame = replay.frames[endIdx]?.frame ?? f.frame;
 
+        // Only what lands in the window counts, so compare against the frame before it.
+        const before = replay.frames[startIdx - 1]?.ports[oppPort]?.state;
         const oppDamageAtStart =
-          replay.frames[startIdx]?.ports[oppPort]?.state?.damagePercent ?? 0;
+          (before ?? replay.frames[startIdx]?.ports[oppPort]?.state)
+            ?.damagePercent ?? 0;
         const oppDamageAtEnd =
           replay.frames[endIdx]?.ports[oppPort]?.state?.damagePercent ?? 0;
         const damageTaken = Math.max(0, oppDamageAtEnd - oppDamageAtStart);
 
+        // One per combo that gets a hit in the window, even if it was already running.
         let hitsTaken = 0;
-        let lastCombo: number | undefined;
+        let lastCombo = before?.comboHitCount ?? 0;
+        let counted = false;
         for (let j = startIdx; j <= endIdx; j++) {
           const oPost = replay.frames[j]?.ports[oppPort]?.state;
           if (!oPost) continue;
-          if (
-            (lastCombo === 0 || lastCombo === undefined) &&
-            oPost.comboHitCount > 0
-          ) {
+          if (oPost.comboHitCount === 0) {
+            counted = false;
+          } else if (oPost.comboHitCount !== lastCombo && !counted) {
             hitsTaken++;
+            counted = true;
           }
           lastCombo = oPost.comboHitCount;
         }
