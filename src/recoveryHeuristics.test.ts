@@ -1866,4 +1866,12 @@ describe("up special length and phases", () => {
       "reaches-stage",
     );
   });
+
+
+  it("Falcon: helpless after Falcon Dive with the clamp and air friction", () => {
+    expect(classify(0x07, -4828, 532, -30, -10, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x07, -5425, -430, 25, -5, 0, FALL_STATE, 1)).toBe("dead");
+  });
 });

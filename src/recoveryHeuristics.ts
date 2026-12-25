@@ -3931,22 +3931,24 @@ function falconSimulateDiveAndBeyond(
     if (y < DEATH_Y) return null;
   }
 
-  // FallSpecial: ordinary gravity/tvel, drift via the standard clampAirVelX formula (a different,
-  // lower cap than the dive's own -- FALLSPECIAL_DRIFT=0.72 vs FALCONDIVE_AIR_SPEED_MAX_MUL=0.8),
-  // stick still held toward the target. Frame 63's combined vel_air.x (specialVelX + transNZ)
-  // carries over into FallSpecial, where clampAirVelX decays it toward fallSpecialCap.
-  let vx = specialVelX + targetLr * FALCON_DIVE_FORWARD_DZ;
-  let vy = FALCON_DIVE_FINAL_VY;
+  // FallSpecial: the last dive frame's combined vel_air.x carries over, clamped at once to
+  // the helpless cap (lower than the dive's own), then stick drift and air friction.
   const fallSpecialCap = attrs.AIR_SPEED_MAX_X * attrs.FALLSPECIAL_DRIFT;
+  let vx = clampMagnitude(
+    specialVelX + targetLr * FALCON_DIVE_FORWARD_DZ,
+    fallSpecialCap,
+  );
+  let vy = FALCON_DIVE_FINAL_VY;
   for (let i = 0; i < 1000; i++) {
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
-    vx = clampAirVelX(
+    vx = clampAirVelXStickRange(
       vx,
       targetLr * STICK_TOWARD,
       attrs.AIR_ACCEL,
       fallSpecialCap,
+      attrs.AIR_FRICTION,
     );
     x += vx;
     y += vy;
