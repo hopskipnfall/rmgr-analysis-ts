@@ -1849,4 +1849,10 @@ describe("up special length and phases", () => {
       "dead-if-ledge-occupied",
     );
   });
+
+  it("Samus: Screw Attack lasts 47 frames before she is helpless", () => {
+    expect(classify(0x03, -3779, 9, -5, -5, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
 });

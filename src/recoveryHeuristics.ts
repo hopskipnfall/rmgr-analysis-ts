@@ -2312,7 +2312,9 @@ const SAMUS = {
   SCREWATTACK_DRIFT_MUL: 0.5,
   SCREWATTACK_DRIFT_CLAMP: 20.0,
   FALLSPECIAL_DRIFT: 0.66,
-  MOVE_DURATION_FRAMES: 32,
+  // The 48-frame animation (1098_FTSamusAnimScrewAttackAir.c) changes status before
+  // its last physics step.
+  MOVE_DURATION_FRAMES: 47,
   MAX_DELAY_FRAMES: 90,
   // Jump formula constants (217_SamusMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.5,
