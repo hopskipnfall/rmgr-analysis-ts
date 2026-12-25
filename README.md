@@ -154,6 +154,9 @@ An opening out of neutral, and how the exchange went.
 
 It also carries the rest of what is known about the opening; see `NeutralHitEvent`.
 
+An `outcome` of `"ko"` means a stock was lost. `winnerPort` is the survivor, and `convertedToKill`
+is true only if that is the attacker.
+
 ### combo
 
 A true combo: the combo meter never reset. Single hits are included, so filter on `hitCount` or
