@@ -14,6 +14,7 @@ import {
   dkRecoveryOutcomesFrameStepped,
   linkSimulateUpB,
   pikaTryActivation,
+  samusSimulateScrewAttack,
   LINK,
   LINK_JP,
   pikachuRecoveryOutcomes,
@@ -1783,10 +1784,8 @@ describe("helpless (FallSpecial) air drift", () => {
   const FALL_STATE = 0x1a;
 
   it("Samus: drifts at air_speed_max_x * 0.66 with full air_accel", () => {
-    expect(classify(0x03, -5460, 1557, 0, -10, 0, FALL_STATE, 1)).toBe(
-      "dead-if-ledge-occupied",
-    );
-    expect(classify(0x03, -5440, 466, -5, 0, 0, FALL_STATE, 1)).toBe("dead");
+    expect(samusSimulateScrewAttack(-5460, 1557, 0, 1)).toBeNull();
+    expect(samusSimulateScrewAttack(-4800, 466, -5, 1)).toBeNull();
   });
 
   // Falling before the Spin Attack covers any lower start, so these begin near the top
@@ -1885,6 +1884,20 @@ describe("up special length and phases", () => {
   it("Samus: falls for longer than 90 frames before she has to act", () => {
     expect(classify(0x03, 8220, 3408, -2.1, -42, 1, FALL_STATE, -1)).not.toBe(
       "dead",
+    );
+  });
+
+  it("Samus: Bombs in the air carry her farther than falling", () => {
+    // Both from real games, recovered with a Bomb and then Screw Attack.
+    expect(classify(0x03, 8301, 3711, -2.1, -42, 1, FALL_STATE, -1)).not.toBe(
+      "dead",
+    );
+    expect(classify(0x03, -7765, 2523, 2.0, -42, 1, FALL_STATE, 1)).not.toBe(
+      "dead",
+    );
+    // Only the ledge is in reach of a plain fall.
+    expect(classify(0x03, -5460, 1557, 0, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
     );
   });
 });

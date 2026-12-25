@@ -1240,7 +1240,7 @@ function searchWaits(
   step: number,
   record: (outcome: Outcome) => void,
   done: () => boolean,
-  activate: (s: AirState, lr: 1 | -1) => void,
+  activate: (s: AirState, lr: 1 | -1, frame: number) => void,
 ): void {
   // Toward the stage first: it usually settles the search.
   for (const lr of start.x > 0 ? ([-1, 1] as const) : ([1, -1] as const)) {
@@ -1253,7 +1253,7 @@ function searchWaits(
       if (done()) return;
       record(
         fallWalk(root, lr, air, air.floorY, (s, frame) => {
-          if (frame % step === 0) activate(s, lr);
+          if (frame % step === 0) activate(s, lr, frame);
           return done();
         }),
       );
@@ -2440,11 +2440,18 @@ const SAMUS = {
   JUMP_HEIGHT_BASE: 36.0,
   JUMPAERIAL_HEIGHT: 0.94,
   JUMPAERIAL_VEL_X: 0.35,
-  // More than the most the up special can climb.
-  MAX_CLIMB: 1300,
+  // More than the most the Bomb's hop and then the up special can climb.
+  MAX_CLIMB: 1600,
+  // The aerial Bomb (ftsamusspeciallw.c, ftsamus.h): 40 - 10 up, horizontal speed cut to 0.66 of
+  // her air speed, for the 57-frame animation (1100_FTSamusAnimBombAir.c) less the last step.
+  BOMB_VEL_Y: 30.0,
+  BOMB_DRIFT: 0.66,
+  BOMB_DURATION_FRAMES: 56,
+  // Frames of falling after a Bomb in which her speed is still picking up.
+  BOMB_SETTLE_FRAMES: 8,
 };
 
-function samusSimulateScrewAttack(
+export function samusSimulateScrewAttack(
   x0: number,
   y0: number,
   vx0: number,
@@ -2558,6 +2565,191 @@ function samusSimulateScrewAttack(
   return null;
 }
 
+/**
+ * The aerial Bomb, a move she can use again and again: it takes the double jump
+ * with it, cannot catch the ledge, and ends in an ordinary fall.
+ */
+function samusSimulateBomb(
+  start: AirState,
+  lr: 1 | -1,
+): { landed: boolean; end: AirState | null } {
+  const cap = SAMUS.AIR_SPEED_MAX_X * SAMUS.BOMB_DRIFT;
+  let { x, y } = start;
+  let vx = clampMagnitude(start.vx, cap);
+  let vy = SAMUS.BOMB_VEL_Y;
+  for (let i = 0; i < SAMUS.BOMB_DURATION_FRAMES; i++) {
+    const prevX = x;
+    const prevY = y;
+    vy = applyGravity(vy, SAMUS.GRAVITY, SAMUS.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      lr * STICK_TOWARD,
+      SAMUS.AIR_ACCEL * SAMUS.BOMB_DRIFT,
+      cap,
+      SAMUS.AIR_FRICTION,
+    );
+    x += vx;
+    y += vy;
+    if (prevY < 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_HEAVY,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (checkLandsOnMainFloor(prevX, prevY, x, y)) {
+      return { landed: true, end: null };
+    }
+    if (prevY >= 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_HEAVY,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (y < DEATH_Y) return { landed: false, end: null };
+  }
+  return { landed: false, end: { x, y, vx, vy } };
+}
+
+/** How far a move travels, and its height, frame by frame, clear of the stage. */
+interface FreePath {
+  x: number[];
+  y: number[];
+  apex: number;
+}
+
+let samusPaths: { screwAttack: FreePath; bombX: number; bombY: number };
+
+/**
+ * The most Screw Attack then the helpless fall can do in open air, and what one
+ * Bomb moves her by, both at full speed.
+ */
+function samusFreePaths(): typeof samusPaths {
+  if (samusPaths) return samusPaths;
+  const screwAttack: FreePath = { x: [0], y: [0], apex: 0 };
+  let x = 0;
+  let y = 0;
+  let vx: number = SAMUS.SCREWATTACK_DRIFT_CLAMP;
+  let vy: number = SAMUS.SCREWATTACK_VEL_Y_BASE;
+  const cap = SAMUS.AIR_SPEED_MAX_X * SAMUS.FALLSPECIAL_DRIFT;
+  // Far enough below the start for any height the search can use it from.
+  for (let i = 0; y > DEATH_Y * 5; i++) {
+    vy = applyGravity(vy, SAMUS.GRAVITY, SAMUS.TVEL_BASE);
+    if (i < SAMUS.MOVE_DURATION_FRAMES) {
+      vx = clampAirVelX(
+        vx,
+        STICK_TOWARD,
+        SAMUS.SCREWATTACK_DRIFT_MUL,
+        SAMUS.SCREWATTACK_DRIFT_CLAMP,
+      );
+    } else {
+      if (i === SAMUS.MOVE_DURATION_FRAMES) vx = clampMagnitude(vx, cap);
+      vx = clampAirVelXStickRange(
+        vx,
+        STICK_TOWARD,
+        SAMUS.AIR_ACCEL,
+        cap,
+        SAMUS.AIR_FRICTION,
+      );
+    }
+    x += vx;
+    y += vy;
+    screwAttack.x.push(x);
+    screwAttack.y.push(y);
+    screwAttack.apex = Math.max(screwAttack.apex, y);
+  }
+  // From high enough above that nothing is in the way.
+  const start = {
+    x: -100000,
+    y: 100000,
+    vx: SAMUS.AIR_SPEED_MAX_X,
+    vy: 0,
+  };
+  const bomb = samusSimulateBomb(start, 1).end!;
+  samusPaths = {
+    screwAttack,
+    bombX: bomb.x - start.x,
+    bombY: bomb.y - start.y,
+  };
+  return samusPaths;
+}
+
+/**
+ * Whether Screw Attack from `(x, y)` could get far enough across before it is
+ * too low to catch the ledge. The stage only ever gets in the way, so false is
+ * certain.
+ */
+function samusScrewAttackCouldReach(x: number, y: number): boolean {
+  const path = samusFreePaths().screwAttack;
+  const lowest = -SAMUS.CLIFFCATCH_Y - y;
+  if (path.apex < lowest) return false;
+  // The last frame still high enough: heights only fall after the apex.
+  let lo = 0;
+  let hi = path.y.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (path.y[mid]! >= lowest || path.y[mid]! > path.y[mid - 1]!) lo = mid;
+    else hi = mid - 1;
+  }
+  const farthest = path.x[Math.min(lo + 1, path.x.length - 1)]!;
+  return Math.abs(x) - farthest <= LEDGE_R_X + SAMUS.CLIFFCATCH_X + 1;
+}
+
+/**
+ * Screw Attack from `s`, or after any number of Bombs and a short fall. Falling
+ * between Bombs or for longer gets about where waiting before them does, except
+ * after a Bomb used at once, which stops any speed away from the stage, so
+ * `whole` follows each of those falls to its end.
+ */
+function samusActivate(
+  s: AirState,
+  lr: 1 | -1,
+  whole: boolean,
+  air: AirProfile,
+  record: (outcome: Outcome) => void,
+): void {
+  // Simulate only as many Bombs as leave her able to reach something.
+  const { bombX, bombY } = samusFreePaths();
+  let most = -1;
+  for (let n = 0; ; n++) {
+    const y = s.y + n * bombY;
+    if (y + SAMUS.MAX_CLIMB < -SAMUS.CLIFFCATCH_Y) break;
+    if (samusScrewAttackCouldReach(Math.abs(s.x) - n * bombX, y)) most = n;
+  }
+  const screwAttack = (from: AirState): void => {
+    if (samusScrewAttackCouldReach(from.x, from.y)) {
+      record(samusSimulateScrewAttack(from.x, from.y, from.vx, lr));
+    }
+  };
+  if (most >= 0) screwAttack(s);
+  let from = s;
+  for (let n = 1; n <= most; n++) {
+    const bomb = samusSimulateBomb(from, lr);
+    if (bomb.landed) record("both");
+    if (!bomb.end) return;
+    from = bomb.end;
+    record(
+      fallWalk(from, lr, air, air.floorY, (f, frame) => {
+        screwAttack(f);
+        return !whole && frame >= SAMUS.BOMB_SETTLE_FRAMES;
+      }),
+    );
+  }
+}
+
 function samusRecoveryOutcomes(
   x0: number,
   y0: number,
@@ -2586,7 +2778,7 @@ function samusRecoveryOutcomes(
     1,
     record,
     done,
-    (s, lr) => record(samusSimulateScrewAttack(s.x, s.y, s.vx, lr)),
+    (s, lr, frame) => samusActivate(s, lr, frame === 0, air, record),
   );
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
 }
