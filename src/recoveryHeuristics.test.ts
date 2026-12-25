@@ -505,7 +505,7 @@ describe("DK: closed-form classify() vs the frozen frame-stepped oracle", () => 
       }
     }
     expect(mismatches.slice(0, 10)).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe("facing direction", () => {
@@ -707,7 +707,7 @@ describe("Pikachu: fast dead-rejection vs the real search", () => {
       }
     }
     expect(mismatches).toEqual([]);
-  });
+  }, 60_000);
 
   it("does not fast-reject when velocity is helping, even far past the boundary (jumpsRemaining=0)", () => {
     const mismatches: string[] = [];

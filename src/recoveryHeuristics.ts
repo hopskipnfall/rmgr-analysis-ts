@@ -1195,8 +1195,9 @@ function fallWalk(
  * The frames of the fall from `start` to try the double jump on. Once the fall
  * is at full speed and the fighter is no faster than its drift, jumping at once
  * is at least as high and as far at every later moment, so no later frame is
- * tried. Under the stage, where a frame's difference decides what the underside
- * stops, every frame is.
+ * tried. Every frame is tried while momentum still carries the fighter faster
+ * than it can drift, and under the stage, where one frame decides what the
+ * underside stops.
  */
 function jumpFrames(
   start: AirState,
@@ -1206,6 +1207,7 @@ function jumpFrames(
   step: number = PRE_JUMP_STEP,
 ): AirState[] {
   const frames: AirState[] = [];
+  const between: AirState[] = [];
   const jumpRise = (air.jumpVy * air.jumpVy) / (2 * air.gravity);
   record(
     fallWalk(start, lr, air, air.floorY - jumpRise, (s, frame) => {
@@ -1213,11 +1215,13 @@ function jumpFrames(
       const underStage = s.y < 0 && Math.abs(s.x) < LEDGE_R_X + 800;
       const settled =
         !underStage && s.vy <= -air.tvel && s.vx * lr <= air.speedMax;
-      if (underStage || settled || frame % step === 0) frames.push(s);
+      if (settled || frame % step === 0) frames.push(s);
+      else if (underStage || s.vx * lr > air.speedMax) between.push(s);
       return settled;
     }),
   );
-  return frames;
+  // The evenly spaced frames first: they usually settle the search.
+  return frames.concat(between);
 }
 
 function jumped(s: AirState, lr: 1 | -1, air: AirProfile): AirState {
@@ -1243,20 +1247,29 @@ function searchWaits(
   activate: (s: AirState, lr: 1 | -1, frame: number) => void,
 ): void {
   // Toward the stage first: it usually settles the search.
-  for (const lr of start.x > 0 ? ([-1, 1] as const) : ([1, -1] as const)) {
-    if (done()) return;
-    const roots =
-      jumpsRemaining === 1
-        ? jumpFrames(start, lr, air, record).map((s) => jumped(s, lr, air))
-        : [start];
-    for (const root of roots) {
-      if (done()) return;
-      record(
-        fallWalk(root, lr, air, air.floorY, (s, frame) => {
-          if (frame % step === 0) activate(s, lr, frame);
-          return done();
-        }),
-      );
+  const searches = (start.x > 0 ? ([-1, 1] as const) : ([1, -1] as const)).map(
+    (lr) => ({
+      lr,
+      roots:
+        jumpsRemaining === 1
+          ? jumpFrames(start, lr, air, record).map((s) => jumped(s, lr, air))
+          : [start],
+    }),
+  );
+  // Then a spread of delays before every delay, for the same reason.
+  for (const spread of [true, false]) {
+    for (const { lr, roots } of searches) {
+      for (const root of roots) {
+        if (done()) return;
+        record(
+          fallWalk(root, lr, air, air.floorY, (s, frame) => {
+            if (frame % step === 0 && (frame % (8 * step) === 0) === spread) {
+              activate(s, lr, frame);
+            }
+            return done();
+          }),
+        );
+      }
     }
   }
 }
@@ -3455,7 +3468,15 @@ function foxSimulateDash(
   // either cap, so one steered fall covers both.
   vx = clampMagnitude(vx, FOX.AIR_SPEED_MAX_X * FOX.FALLSPECIAL_DRIFT);
   const reached = flags(null);
-  for (const stickX of HELPLESS_STICKS) {
+  // Falling from here at full drift gets no farther than this before the ledge
+  // is out of reach, with room for the last of the rise and the speed-up.
+  const farthest = 0.6 * Math.max(0, y + 512) + 830;
+  const outside = Math.abs(x) - LEDGE_R_X;
+  if (outside - FOX.CLIFFCATCH_X > farthest) return reached;
+  // Well outside the stage, only drifting toward it can help.
+  const sticks =
+    outside > 500 ? [x > 0 ? -STICK_TOWARD : STICK_TOWARD] : HELPLESS_STICKS;
+  for (const stickX of sticks) {
     if (reached.reachedLedge && reached.reachedStage) break;
     const found = flags(foxSimulateHelpless(x, y, vx, vy, stickX));
     reached.reachedLedge ||= found.reachedLedge;
