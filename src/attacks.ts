@@ -1,9 +1,9 @@
 import { ActionStateId } from "@hopskipnfall/rmgr";
 import {
-  isFoxCharacter,
+  isFoxLike,
   isFalconCharacter,
-  isSamusCharacter,
-  isLinkCharacter,
+  isSamusLike,
+  isLinkLike,
   isLucasCharacter,
 } from "./characterSpecials.js";
 
@@ -83,8 +83,8 @@ export function getAttackInfo(
     (actionStateId === ActionStateId.GrabWait &&
       !(
         characterId !== undefined &&
-        (isLinkCharacter(characterId) ||
-          isSamusCharacter(characterId) ||
+        (isLinkLike(characterId) ||
+          isSamusLike(characterId) ||
           isLucasCharacter(characterId))
       ))
   ) {
@@ -153,13 +153,13 @@ export function canAngleAttack(
   }
   if (attack.type === AttackType.Tilt) {
     return (
-      isFoxCharacter(characterId) ||
+      isFoxLike(characterId) ||
       isFalconCharacter(characterId) ||
-      isSamusCharacter(characterId)
+      isSamusLike(characterId)
     );
   }
   if (attack.type === AttackType.Smash) {
-    return isFalconCharacter(characterId) || isSamusCharacter(characterId);
+    return isFalconCharacter(characterId) || isSamusLike(characterId);
   }
   return false;
 }

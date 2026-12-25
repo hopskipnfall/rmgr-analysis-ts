@@ -145,12 +145,27 @@ function hasImprovedComboMeter(replay: Replay): boolean {
   return /remix/i.test(replay.header.goodName);
 }
 
+/** Each replay seen, and each result, mapped to its converted form. */
+const improved = new WeakMap<Replay, Replay>();
+
 /**
  * Returns the replay with `comboHitCount` and `comboDamage` as Smash Remix would have counted
- * them. Smash Remix recordings are returned as they are.
+ * them. Smash Remix recordings are returned as they are. A replay is converted once, and a
+ * converted one is returned as is. Every detector does this itself.
  */
 export function improveComboMeter(replay: Replay): Replay {
-  if (hasImprovedComboMeter(replay)) return replay;
+  let result = improved.get(replay);
+  if (!result) {
+    result = countCombos(replay);
+    improved.set(replay, result);
+    improved.set(result, result);
+  }
+  return result;
+}
+
+function countCombos(replay: Replay): Replay {
+  // Without a header there is no telling which game counted.
+  if (!replay.header || hasImprovedComboMeter(replay)) return replay;
 
   const prevStates = new Map<PortIndex, StateFrame>();
   const totals = new Map<PortIndex, ComboTotals>();
@@ -161,7 +176,7 @@ export function improveComboMeter(replay: Replay): Replay {
     for (const port of [0, 1, 2, 3] as const) {
       const portFrame = frame.ports[port];
       const state = portFrame?.state;
-      if (!portFrame || !state) {
+      if (!portFrame || state?.comboHitCount === undefined) {
         prevStates.delete(port);
         totals.delete(port);
         continue;

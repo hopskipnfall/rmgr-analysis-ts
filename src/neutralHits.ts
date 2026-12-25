@@ -19,6 +19,7 @@ import {
   type StateFrame,
 } from "@hopskipnfall/rmgr";
 import { buildRecoveryMap, buildLedgeMap } from "./ledgeTrap.js";
+import { improveComboMeter } from "./comboMeter.js";
 import { isHitstunState } from "./edgeGuard.js";
 import { computeRecoveryVerdictSpans } from "./recoveryVerdicts.js";
 import {
@@ -1292,11 +1293,12 @@ function resolveTradeWinner(
  * 13. Immediate post-whiff `whiff-punish` (attacker committed by lagEnd + 2 within 6 Idle / 4 movement frames) vs Standing Hit / Grab (grounded movement or idle in neutral)
  */
 export function classifyNeutralOpening(
-  replay: Replay,
+  input: Replay,
   hitFrameIndex: number,
   victimPort: PortIndex,
   attackerPort: PortIndex,
 ): NeutralOpeningClassification {
+  const replay = improveComboMeter(input);
   const goodName = replay.header?.goodName;
   const victimPrevPost =
     replay.frames[hitFrameIndex - 1]?.ports[victimPort]?.state;

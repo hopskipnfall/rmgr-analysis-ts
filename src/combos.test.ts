@@ -322,7 +322,8 @@ describe("computeKillCombos", () => {
       makeFrame(
         20,
         { state: 0x0a, x: 0, y: 0 },
-        { state: 0x36, x: 150, y: 0, dmg: 30, comboHit: 3, hitstun: 20 },
+        // Hitstun about to run out, so the next hit cannot extend the combo.
+        { state: 0x36, x: 150, y: 0, dmg: 30, comboHit: 3, hitstun: 1 },
       ),
     );
     // Combo dropped: hits resets to 1 with a new hit dealing extra damage!
@@ -375,7 +376,8 @@ function droppedComboFrames(): Frame[] {
     makeFrame(
       20,
       { state: 0x40, x: 0, y: 0 },
-      { state: 0x36, x: 150, y: 0, dmg: 30, comboHit: 3, hitstun: 20 },
+      // Hitstun about to run out, so the next hit cannot extend the combo.
+      { state: 0x36, x: 150, y: 0, dmg: 30, comboHit: 3, hitstun: 1 },
     ),
     makeFrame(
       45,

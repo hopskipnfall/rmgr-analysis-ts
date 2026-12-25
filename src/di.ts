@@ -10,6 +10,7 @@ import {
   type Replay,
 } from "@hopskipnfall/rmgr";
 import { AnalysisInputStatus } from "./controllerInput.js";
+import { romRegion } from "./matchFormat.js";
 
 /** Deadzone threshold for stick centered box. */
 export const DI_DEADZONE_STICK = 30;
@@ -20,8 +21,8 @@ export const DI_MIN_MAGNITUDE = 53;
 /** Maximum effective stick value clamped by Smash 64 engine. */
 export const DI_STICK_MAX = 80;
 
-/** Multiplier per stick unit for DI displacement in Smash 64 engine: 2.1 units per clamped stick coordinate. */
-export const DI_STICK_DISPLACEMENT_FACTOR = 2.1;
+/** World units moved per point of stick, by each DI input. */
+export const DI_STICK_DISPLACEMENT_FACTORS = { U: 2.1, J: 1.5 } as const;
 
 export type GameRegionVersion = "U" | "J";
 
@@ -296,6 +297,19 @@ function isCaptureOrThrowState(actionStateId: number): boolean {
 }
 
 /**
+ * Whose rule the match used: the ROM's region, or Remix's setting for it. Remix is built on the U
+ * game, so that is the answer when nothing says otherwise.
+ */
+function ruleVersion(
+  replay: Replay,
+  setting: "hitlag" | "di",
+): GameRegionVersion {
+  const native = replay.header ? romRegion(replay) : undefined;
+  if (native) return native;
+  return replay.matchSettings?.gameplaySettings?.[setting] === 1 ? "J" : "U";
+}
+
+/**
  * Analyzes DI for a specific hit on `victimPort` starting at `hitFrameIndex`.
  */
 export function calculateHitDI(
@@ -344,7 +358,7 @@ export function calculateHitDI(
   const expectedHitlag = calculateHitlagFrames(damageDealt, {
     isElectric,
     targetState,
-    version: "U",
+    version: ruleVersion(replay, "hitlag"),
   });
   if (expectedHitlag <= 0) return null;
 
@@ -382,6 +396,8 @@ export function calculateHitDI(
   let lastY = prevInput.stickY;
   let lastRecordedPos = { x: startPost.positionX, y: startPost.positionY };
 
+  const unitsPerStick =
+    DI_STICK_DISPLACEMENT_FACTORS[ruleVersion(replay, "di")];
   let theoreticalDx = 0;
   let theoreticalDy = 0;
 
@@ -401,8 +417,8 @@ export function calculateHitDI(
       inputCount++;
       const clampedX = Math.max(-DI_STICK_MAX, Math.min(DI_STICK_MAX, currX));
       const clampedY = Math.max(-DI_STICK_MAX, Math.min(DI_STICK_MAX, currY));
-      theoreticalDx += clampedX * DI_STICK_DISPLACEMENT_FACTOR;
-      theoreticalDy += clampedY * DI_STICK_DISPLACEMENT_FACTOR;
+      theoreticalDx += clampedX * unitsPerStick;
+      theoreticalDy += clampedY * unitsPerStick;
     }
 
     const currPos = post
@@ -462,14 +478,18 @@ export function calculateHitDI(
     attackerX,
   );
 
-  // Theoretical max displacement per DI frame in 64: max ~1 activation per 2 frames, ~168 units per activation
+  // Theoretical max displacement per DI frame in 64: max ~1 activation per 2 frames, a full stick's distance each
   const maxPossibleActivations = Math.max(1, Math.floor(diWindow / 2) + 1);
   const theoreticalDist = Math.hypot(theoreticalDx, theoreticalDy);
   const efficiency = Math.min(
     100,
     Math.round(
       (inputCount / maxPossibleActivations) * 70 +
-        Math.min(30, (distance / (maxPossibleActivations * 168)) * 30),
+        Math.min(
+          30,
+          (distance / (maxPossibleActivations * DI_STICK_MAX * unitsPerStick)) *
+            30,
+        ),
     ),
   );
 

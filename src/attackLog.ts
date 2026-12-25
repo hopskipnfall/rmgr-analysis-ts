@@ -11,10 +11,10 @@ import {
   type StateFrame,
 } from "@hopskipnfall/rmgr";
 import {
-  isDonkeyKongCharacter,
-  isLinkCharacter,
-  isNessCharacter,
-  isSamusCharacter,
+  isDonkeyKongLike,
+  isLinkLike,
+  isNessLike,
+  isSamusLike,
 } from "./characterSpecials.js";
 import { computeCombos } from "./combos.js";
 import { isHitstunState } from "./edgeGuard.js";
@@ -112,6 +112,11 @@ export interface Attack {
   readonly comboPosition?: number;
   /** Only on a finisher. */
   readonly finish?: FinishKind;
+  /**
+   * The first frame of the death this finisher led to. Only on a finisher whose opponent went on
+   * to die without getting back first.
+   */
+  readonly deathFrameIndex?: number;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -128,15 +133,14 @@ const FIRST_FIGHTER_STATE = 0x0dc;
 function isNonAttackSpecial(characterId: number, name: string): boolean {
   // Charging a Giant Punch or a Charge Shot, Kirby's copies included.
   if (/^Copy(Donkey|Samus)Special(Air)?N(Start|Loop)$/.test(name)) return true;
-  if (isDonkeyKongCharacter(characterId) || isSamusCharacter(characterId)) {
+  if (isDonkeyKongLike(characterId) || isSamusLike(characterId)) {
     return /^Special(Air)?N(Start|Loop)$/.test(name);
   }
   // PSI Magnet.
-  if (isNessCharacter(characterId)) return /^Special(Air)?Lw/.test(name);
+  if (isNessLike(characterId)) return /^Special(Air)?Lw/.test(name);
   // Catching the boomerang, or having none to throw.
   return (
-    isLinkCharacter(characterId) &&
-    /^Special(Air)?N(Get|Return|Empty)$/.test(name)
+    isLinkLike(characterId) && /^Special(Air)?N(Get|Return|Empty)$/.test(name)
   );
 }
 
@@ -179,7 +183,7 @@ function restarted(
   // A jab string is one attack, and Link's down air restarts itself when it bounces.
   return !(
     move === AttackMoveId.Jab ||
-    (move === AttackMoveId.Dair && isLinkCharacter(now.characterId))
+    (move === AttackMoveId.Dair && isLinkLike(now.characterId))
   );
 }
 
@@ -358,8 +362,8 @@ function markFinishers(
       span.port === victimPort &&
       span.kind === RecoveryVerdictEventKind.RecoveryVerdict,
   );
-  // Already sent somewhere there is no way back from, and not back since.
-  let finished = false;
+  // The attack that sent them somewhere there is no way back from, while they are not back.
+  let finisher: Entry | undefined;
 
   hits.forEach(({ frameIndex, attack }, k) => {
     const nextHit = hits[k + 1]?.frameIndex ?? replay.frames.length;
@@ -391,7 +395,7 @@ function markFinishers(
     // The hit that ends the match can land on its last frame.
     if (frameIndex === lastFrameIndex && diesAtEnd) died = true;
 
-    if (attack && !finished) {
+    if (attack && !finisher) {
       const verdict = verdicts.find(
         (span) =>
           span.verdictFrameIndex > frameIndex && span.verdictFrameIndex <= end,
@@ -405,10 +409,11 @@ function markFinishers(
       if (finish) {
         attack.roles.push(AttackRole.Finisher);
         attack.finish = finish;
-        finished = true;
+        finisher = attack;
       }
     }
-    if (safe || died) finished = false;
+    if (died && finisher) finisher.deathFrameIndex = end;
+    if (safe || died) finisher = undefined;
   });
 }
 

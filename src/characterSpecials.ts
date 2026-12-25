@@ -16,7 +16,8 @@ import {
   type Replay,
 } from "@hopskipnfall/rmgr";
 
-export function isMarioCharacter(characterId: number): boolean {
+/** The is...Like checks take in every fighter whose specials use the same states, clones too. */
+export function isMarioLike(characterId: number): boolean {
   return (
     rmgrIsMarioCharacter(characterId) ||
     characterId === CharacterId.MetalMario ||
@@ -25,7 +26,7 @@ export function isMarioCharacter(characterId: number): boolean {
   );
 }
 
-export function isLuigiCharacter(characterId: number): boolean {
+export function isLuigiLike(characterId: number): boolean {
   return (
     rmgrIsLuigiCharacter(characterId) ||
     characterId === CharacterId.MetalLuigi ||
@@ -33,14 +34,14 @@ export function isLuigiCharacter(characterId: number): boolean {
   );
 }
 
-export function isDonkeyKongCharacter(characterId: number): boolean {
+export function isDonkeyKongLike(characterId: number): boolean {
   return (
     rmgrIsDonkeyKongCharacter(characterId) ||
     characterId === CharacterId.GiantDK
   );
 }
 
-export function isSamusCharacter(characterId: number): boolean {
+export function isSamusLike(characterId: number): boolean {
   return (
     rmgrIsSamusCharacter(characterId) ||
     characterId === CharacterId.DarkSamus ||
@@ -48,7 +49,7 @@ export function isSamusCharacter(characterId: number): boolean {
   );
 }
 
-export function isLinkCharacter(characterId: number): boolean {
+export function isLinkLike(characterId: number): boolean {
   return (
     rmgrIsLinkCharacter(characterId) ||
     characterId === CharacterId.YoungLink ||
@@ -68,7 +69,7 @@ export function isJigglypuffCharacter(characterId: number): boolean {
   return rmgrIsJigglypuffCharacter(characterId);
 }
 
-export function isNessCharacter(characterId: number): boolean {
+export function isNessLike(characterId: number): boolean {
   return (
     rmgrIsNessCharacter(characterId) ||
     characterId === CharacterId.Lucas ||
@@ -91,7 +92,7 @@ export function isBowserCharacter(characterId: number): boolean {
   );
 }
 
-export function isFoxCharacter(characterId: number): boolean {
+export function isFoxLike(characterId: number): boolean {
   return (
     rmgrIsFoxCharacter(characterId) ||
     characterId === CharacterId.Falco ||
@@ -116,7 +117,7 @@ export function getFoxSpecialType(
   characterId: number,
   actionStateId: number,
 ): FoxSpecialType | null {
-  if (!isFoxCharacter(characterId)) return null;
+  if (!isFoxLike(characterId)) return null;
 
   // Neutral-B: Blaster gun stance (SpecialN 0x0e1, SpecialAirN 0x0e2).
   // The flying laser bolt itself is drawn via WPKind.Blaster.
@@ -363,7 +364,7 @@ export function getDKSpecialType(
   characterId: number,
   actionStateId: number,
 ): DKSpecialType | null {
-  if (!isDonkeyKongCharacter(characterId)) return null;
+  if (!isDonkeyKongLike(characterId)) return null;
   // Neutral-B: Giant Punch windup (SpecialNStart 0x0de, SpecialAirNStart 0x0df, SpecialNLoop 0x0e0, SpecialAirNLoop 0x0e1)
   if (actionStateId >= 0x0de && actionStateId <= 0x0e1) {
     return DKSpecialType.GiantPunchWindup;
@@ -395,7 +396,7 @@ export function getNessSpecialType(
   characterId: number,
   actionStateId: number,
 ): NessSpecialType | null {
-  if (!isNessCharacter(characterId)) return null;
+  if (!isNessLike(characterId)) return null;
   // Neutral-B: PK Fire (SpecialN 0x0e2, SpecialAirN 0x0e3) - rendered via
   // recorded Weapon object (WPKind.PKFire).
   if (actionStateId === 0x0e2 || actionStateId === 0x0e3) {
@@ -433,7 +434,7 @@ export function getMarioSpecialType(
   characterId: number,
   actionStateId: number,
 ): MarioSpecialType | null {
-  if (!isMarioCharacter(characterId) && !isLuigiCharacter(characterId)) {
+  if (!isMarioLike(characterId) && !isLuigiLike(characterId)) {
     return null;
   }
   // Neutral-B: Fireball (SpecialN 0x0df, SpecialAirN 0x0e0) - rendered via
@@ -465,7 +466,7 @@ export function getSamusSpecialType(
   characterId: number,
   actionStateId: number,
 ): SamusSpecialType | null {
-  if (!isSamusCharacter(characterId)) return null;
+  if (!isSamusLike(characterId)) return null;
   // Neutral-B: Charge Shot startup (SpecialNStart 0x0de, SpecialAirNStart 0x0e1)
   if (actionStateId === 0x0de || actionStateId === 0x0e1) {
     return SamusSpecialType.ChargeShotStartup;
@@ -501,7 +502,7 @@ export function getLinkSpecialType(
   characterId: number,
   actionStateId: number,
 ): LinkSpecialType | null {
-  if (!isLinkCharacter(characterId)) return null;
+  if (!isLinkLike(characterId)) return null;
   // Up-B: Spin Attack (SpecialHi 0x0e2, SpecialHiEnd 0x0e3, SpecialAirHi 0x0e4)
   if (actionStateId >= 0x0e2 && actionStateId <= 0x0e4) {
     return LinkSpecialType.SpinAttack;

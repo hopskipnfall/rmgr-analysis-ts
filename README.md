@@ -24,17 +24,23 @@ npm install @hopskipnfall/rmgr-analysis @hopskipnfall/rmgr
 import { analyzeMatch, readReplay } from "@hopskipnfall/rmgr-analysis";
 
 const replay = await readReplay(bytes); // parses the .rmgr file
-const { supported, events, attacks, timeline, stats, desync } =
+const { match, supported, events, attacks, timeline, stats, desync } =
   analyzeMatch(replay);
 ```
 
-Use `readReplay` rather than the parser's `parseReplay`: it counts combos the way Smash Remix does
-for every game.
+A replay from the parser's own `parseReplay` gives the same results. Smash Remix counts combos
+through grabs and tech chases and the original game does not, so the library recounts them the
+Remix way for every game. `readReplay` also puts that count in the frames, for showing a combo
+meter.
+
+The library is meant to make every decision about the game, so that apps need not. If an app has to
+know what an action state means or where the stage ends to get an answer, that answer belongs here.
 
 The result is plain data that survives `JSON.stringify` unchanged.
 
+- `match` says who played, as whom, where, by which rules, and who won.
 - `supported` says, for each part, whether it applies to this match. If not, it gives a reason:
-  `"not-1v1"`, `"stage"`, `"fighter"`, `"game"`, `"settings"` or `"too-short"`. A part that does not apply is left
+  `"not-1v1"`, `"stage"`, `"fighter"`, `"game"`, `"settings"`, `"input"` or `"too-short"`. A part that does not apply is left
   out of the result.
 - `events` is one list of everything that happened, sorted by `startFrameIndex`.
 - `attacks` is every attack thrown, with what came of it and what it was used for.
@@ -46,8 +52,62 @@ The result is plain data that survives `JSON.stringify` unchanged.
 - `analysisVersion` goes up whenever the same replay would give different results. Save it with
   the results to know when they are out of date.
 
-The individual detectors (`computeNeutralHitEvents`, `computeKillCombos` and so on) are exported
-too.
+### Only some parts
+
+The whole analysis takes about three times as long as reading the file. Ask for less if less will do:
+
+```ts
+analyzeMatch(replay, { parts: [] }); // only `match` and `supported`: almost free
+analyzeMatch(replay, {
+  parts: [AnalysisPart.Combos, AnalysisPart.StockLosses],
+});
+```
+
+The parts are `neutral-hits`, `combos`, `combo-gaps`, `edge-guards`, `ledge-traps`, `stock-losses`,
+`aerial-landings`, `hit-di`, `attacks`, `timeline`, `stats` and `desync`. The result's own `parts`
+lists what was asked for, which tells "not asked for" from "not supported". A part is the same
+whether asked for alone or with others, except that a stock loss names its `finisher` only if
+`attacks` is asked for too.
+
+### Other entry points
+
+| Import                                  | For                                                     |
+| --------------------------------------- | ------------------------------------------------------- |
+| `@hopskipnfall/rmgr-analysis`           | Matches, many matches, positions and stages             |
+| `@hopskipnfall/rmgr-analysis/detectors` | Running one detector by itself                          |
+| `@hopskipnfall/rmgr-analysis/drawing`   | Shapes, sizes and boundaries for apps that draw replays |
+| `@hopskipnfall/rmgr-analysis/recovery`  | The reachability model on its own, for testing it       |
+
+## Many matches
+
+```ts
+import { combineStats, computeRates } from "@hopskipnfall/rmgr-analysis";
+
+const games = analyses.map((a) => ({ ...a, port: portToFollow(a.match) }));
+const rates = computeRates(combineStats(games));
+rates.recoveryPct; // 0-100, or null if there was nothing to count
+```
+
+The app decides which matches to include and which player to follow in each. `combineStats` adds up
+the counts, leaving out what does not apply: matches that are not 1v1 (`skippedGames`), stages
+without neutral analysis, uneven stock starts in wins and losses. `mergeStats` adds two results
+together, so totals can be kept per batch. Combine only results with the same `analysisVersion`.
+
+## Positions and stages
+
+```ts
+isInRecoveryPosition(state, stageId); // outside the boundaries an edge guard is judged by
+isRecovering(replay, port, frameIndex); // actually trying to get back
+getStagePosition(replay, port, frameIndex); // both, with the surface, ledge and blast zone
+```
+
+The first is about place alone. A player who jumps out to edge guard is in a recovery position but is
+not recovering: that takes having been hit there, being helpless, or having dropped too deep. Both
+are `undefined` where the boundaries are not defined, which means "unknown", not "no".
+
+`getSurfaces`, `getLedges`, `surfaceBelow`, `distanceToLedge` and `distanceToBlastZone` work on any
+stage with data. They know fixed ground only: anything that moves is left out, and a stage where
+all of it moves gives `undefined`.
 
 ## Events
 
@@ -134,6 +194,10 @@ the recovery are the same event seen from two sides, so it appears once: `recove
   "category": "contestable",
   "entryVerdict": "dead-if-ledge-occupied",
   "jumpVerdict": "dead-if-ledge-occupied",
+  "startX": 3120.5,
+  "startY": -240.25,
+  "jumpsRemaining": 1,
+  "recoveringDamage": 64,
   "damageDealt": 0,
   "edgeGuarderHeldLedge": true,
   "edgeGuarderWasHit": false,
@@ -172,9 +236,15 @@ ledge player's side: `"getup-success"`, `"getup-failure"` or `"unresolved"`.
   "startFrameIndex": 1212,
   "endFrameIndex": 1212,
   "port": 1,
-  "opponentPort": 0
+  "opponentPort": 0,
+  "damagePercent": 87,
+  "deathDirection": "left",
+  "finisher": { "move": "bair", "startFrameIndex": 1101, "finish": "kill" }
 }
 ```
+
+`deathDirection` is absent if the recording stops before showing the death. `finisher` is absent if
+no attack earned the stock.
 
 ### combo-gap
 
@@ -277,6 +347,32 @@ Some things to know:
   fighters.
 - The specials of fighters only Smash Remix has are not included.
 
+### hit-di
+
+A damaging hit and what the victim's stick did during its hitlag. Hits whose input was not recorded,
+such as a CPU's, are left out.
+
+```json
+{
+  "kind": "hit-di",
+  "startFrameIndex": 397,
+  "endFrameIndex": 404,
+  "attackerPort": 0,
+  "victimPort": 1,
+  "damageDealt": 9,
+  "startDamage": 0,
+  "endDamage": 9,
+  "hitlagFrames": 8,
+  "isElectric": false,
+  "inputCount": 1,
+  "activationFrameIndices": [400],
+  "displacementX": -168,
+  "displacementY": 0,
+  "direction": "left",
+  "directionFromAttacker": "away"
+}
+```
+
 ## Timeline
 
 ```json
@@ -327,6 +423,7 @@ its `outcome` is `"unresolved"` and `stats` leaves it out.
 | Neutral hits, edge guards, ledge traps | 1v1 on a stage with Dream Land's ground                  |
 | Reachability verdicts                  | The above, and the recovering fighter is one of the 12   |
 | Aerial landings and Z-cancels          | 1v1, one of the 12 fighters, Z-cancelling left to timing |
+| DI                                     | 1v1, and the input of the player who was hit             |
 | Attacks                                | 1v1; `"neutral"` and `advantagePort` need the stage too  |
 | Timeline                               | Same as neutral hits                                     |
 | `stats`                                | 1v1; the counters that need the stage are left out       |

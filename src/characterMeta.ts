@@ -10,6 +10,7 @@ import {
   type PortIndex,
   type Replay,
 } from "@hopskipnfall/rmgr";
+import { improveComboMeter } from "./comboMeter.js";
 
 export function hasCharacterMeta(
   characterId: number,
@@ -55,8 +56,9 @@ export const FTHROW_GRACE_WINDOW_FRAMES = 30;
  * If a hit lands within 0.5s (30 frames) after the combo counter resets, it is still counted.
  */
 export function computeJigglypuffFThrowEvents(
-  replay: Replay,
+  input: Replay,
 ): JigglypuffFThrowEvent[] {
+  const replay = improveComboMeter(input);
   const events: JigglypuffFThrowEvent[] = [];
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return events;
