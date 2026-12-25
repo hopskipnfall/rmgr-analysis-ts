@@ -4699,7 +4699,7 @@ describe("an opening whose attacker loses the stock", () => {
 
   it("is the same when the recording stops before showing the last stock", () => {
     expectUnconverted(
-      replayWhereAttackerDies(() => 0, { placements: [-1, 3] }),
+      replayWhereAttackerDies(() => 0, { placements: [-1, 3, -1, -1] }),
     );
   });
 });
