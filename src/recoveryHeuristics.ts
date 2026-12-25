@@ -2560,7 +2560,9 @@ const DK = {
   SPINNINGKONG_END_GRAVITY_MUL: 1.0,
   SPINNINGKONG_FALLSPECIAL_DRIFT: 1.0,
   GRAVITY_SWITCH_FRAME: 57,
-  MOVE_DURATION_FRAMES: 73,
+  // The 100-frame animation (941_FTDonkeyAnimSpinningKongAir.c) changes status before
+  // its last physics step. The hitbox script ends at 73, but the move's physics carry on.
+  MOVE_DURATION_FRAMES: 99,
   MAX_DELAY_FRAMES: 90,
   // Jump formula constants (213_DonkeyMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.47,

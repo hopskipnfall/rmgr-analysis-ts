@@ -1831,8 +1831,21 @@ describe("Pikachu: second Quick Attack zip", () => {
 
 describe("Donkey Kong: helpless air drift", () => {
   it("drifts like a plain fall, not like Spinning Kong", () => {
-    expect(classify(0x02, -7080, 1276, 0, 0, 0, 0x1a, 1)).toBe("dead");
-    expect(classify(0x02, -7782, 3811, 0, 0, 0, 0x1a, 1)).toBe(
+    expect(classify(0x02, -7762, 2623, -5, -15, 0, 0x1a, 1)).toBe("dead");
+    expect(classify(0x02, -7843, 3432, 35, -5, 0, 0x1a, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+  });
+});
+
+describe("up special length and phases", () => {
+  const FALL_STATE = 0x1a;
+
+  it("Donkey Kong: Spinning Kong's drift carries on for 99 frames", () => {
+    expect(classify(0x02, -5999, 1139, -5, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+    expect(classify(0x02, -6685, 1048, -10, -5, 0, FALL_STATE, 1)).toBe(
       "dead-if-ledge-occupied",
     );
   });
