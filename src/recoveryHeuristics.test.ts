@@ -12,6 +12,10 @@ import {
   evaluatePhase,
   classify,
   dkRecoveryOutcomesFrameStepped,
+  linkSimulateUpB,
+  pikaTryActivation,
+  LINK,
+  LINK_JP,
   pikachuRecoveryOutcomes,
   MARIO_LUIGI_PRUNE_BOUNDS,
   SUPPORTED_CHARACTERS,
@@ -1788,21 +1792,14 @@ describe("helpless (FallSpecial) air drift", () => {
   // Falling before the Spin Attack covers any lower start, so these begin near the top
   // blast zone, where Link is helpless for much of the way down.
   it("Link: the Spin Attack ends after 99 frames into a 0.6 (0.75 in JP) drift", () => {
-    expect(classify(0x05, -8550, 8000, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
-    expect(classify(0x05, -8400, 8000, 0, 0, 0, FALL_STATE, 1)).toBe(
-      "dead-if-ledge-occupied",
-    );
-    expect(classify(0x05, -8000, 8000, 0, 0, 0, FALL_STATE, 1)).toBe(
-      "reaches-stage",
-    );
-    expect(classify(0x27, -8700, 8000, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
-    expect(classify(0x27, -8450, 8000, 0, 0, 0, FALL_STATE, 1)).toBe(
-      "dead-if-ledge-occupied",
-    );
+    expect(linkSimulateUpB(-5750, 3000, 0, 1, LINK)).toBeNull();
+    expect(linkSimulateUpB(-6500, 6886, 0, 1, LINK)).toBe("ledge");
+    expect(linkSimulateUpB(-5875, 3000, 0, 1, LINK_JP)).toBeNull();
+    expect(linkSimulateUpB(-7000, 6886, 0, 1, LINK_JP)).toBe("ledge");
   });
 
   it("Pikachu: momentum is cut to 0.4 of his air speed on becoming helpless", () => {
-    expect(classify(0x09, -12400, 6886, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
+    expect(pikaTryActivation(-12400, 6886).reachedLedge).toBe(false);
   });
 
   it("Pikachu: the stick steers the helpless fall", () => {
@@ -1824,8 +1821,8 @@ describe("helpless (FallSpecial) air drift", () => {
 describe("Pikachu: second Quick Attack zip", () => {
   // -350 to 10 degrees is a 20 degree turn, under the 42 the game asks for.
   it("needs a real turn of 42 degrees, however the two angles wrap", () => {
-    expect(classify(0x09, -12040, 6886, 0, 0, 0, 0x1a, 1)).toBe("dead");
-    expect(classify(0x09, -11800, 6886, 0, 0, 0, 0x1a, 1)).not.toBe("dead");
+    expect(pikaTryActivation(-10080, 6886).reachedLedge).toBe(false);
+    expect(pikaTryActivation(-9800, 6886).reachedLedge).toBe(true);
   });
 });
 
@@ -1883,5 +1880,11 @@ describe("up special length and phases", () => {
   it("Fox: Firefox charges for the start animation as well as the hold", () => {
     expect(classify(0x01, -3159, -2535, 10, -5, 0, FALL_STATE, 1)).toBe("dead");
     expect(classify(0x29, -5356, 99, -40, -15, 0, FALL_STATE, 1)).toBe("dead");
+  });
+
+  it("Samus: falls for longer than 90 frames before she has to act", () => {
+    expect(classify(0x03, 8220, 3408, -2.1, -42, 1, FALL_STATE, -1)).not.toBe(
+      "dead",
+    );
   });
 });

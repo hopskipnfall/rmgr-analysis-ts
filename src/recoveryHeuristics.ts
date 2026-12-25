@@ -1070,10 +1070,202 @@ function toRecoveryVerdict(outcomes: RecoveryOutcomes): RecoveryVerdict {
 }
 
 // ---------------------------------------------------------------------------
+// Waiting before the jump and before the up special
+// ---------------------------------------------------------------------------
+
+/**
+ * Longer than any fall from the top blast zone to the bottom one, so loops
+ * bounded by it end on height.
+ */
+const MAX_FALL_FRAMES = 600;
+
+/** Frames between the tries of the double jump during the fall before it. */
+const PRE_JUMP_STEP = 6;
+
+interface AirProfile {
+  gravity: number;
+  tvel: number;
+  accel: number;
+  speedMax: number;
+  jumpVelX: number;
+  jumpVy: number;
+  hull: DreamLandEcbHull;
+  /** Falling below this, nothing the fighter can still do reaches anything. */
+  floorY: number;
+  check: (
+    lr: 1 | -1,
+    prevX: number,
+    prevY: number,
+    x: number,
+    y: number,
+  ) => Outcome;
+}
+
+interface AirState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+function airProfile(
+  attrs: {
+    GRAVITY: number;
+    TVEL_BASE: number;
+    AIR_ACCEL: number;
+    AIR_SPEED_MAX_X: number;
+    JUMPAERIAL_VEL_X: number;
+    JUMP_HEIGHT_MUL: number;
+    JUMP_HEIGHT_BASE: number;
+    JUMPAERIAL_HEIGHT: number;
+  },
+  hull: DreamLandEcbHull,
+  floorY: number,
+  check: AirProfile["check"],
+): AirProfile {
+  return {
+    gravity: attrs.GRAVITY,
+    tvel: attrs.TVEL_BASE,
+    accel: attrs.AIR_ACCEL,
+    speedMax: attrs.AIR_SPEED_MAX_X,
+    jumpVelX: attrs.JUMPAERIAL_VEL_X,
+    jumpVy:
+      (80 * attrs.JUMP_HEIGHT_MUL + attrs.JUMP_HEIGHT_BASE) *
+      attrs.JUMPAERIAL_HEIGHT,
+    hull,
+    floorY,
+    check,
+  };
+}
+
+/**
+ * Falls from `start` with the stick toward `lr`, calling `visit` before each
+ * frame, until it reaches something, is too low, or `visit` says stop.
+ */
+function fallWalk(
+  start: AirState,
+  lr: 1 | -1,
+  air: AirProfile,
+  floorY: number,
+  visit: (s: AirState, frame: number) => boolean,
+): Outcome {
+  let { x, y, vx, vy } = start;
+  for (let frame = 0; ; frame++) {
+    if (visit({ x, y, vx, vy }, frame)) return null;
+    if (vy <= 0 && y < floorY) return null;
+    const prevX = x;
+    const prevY = y;
+    vy = applyGravity(vy, air.gravity, air.tvel);
+    vx = clampAirVelX(vx, lr * STICK_TOWARD, air.accel, air.speedMax);
+    x += vx;
+    y += vy;
+    if (prevY < 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        air.hull,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    const outcome = air.check(lr, prevX, prevY, x, y);
+    if (outcome) return outcome;
+    if (prevY >= 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        air.hull,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (y < DEATH_Y) return null;
+  }
+}
+
+/**
+ * The frames of the fall from `start` to try the double jump on. Once the fall
+ * is at full speed and the fighter is no faster than its drift, jumping at once
+ * is at least as high and as far at every later moment, so no later frame is
+ * tried. Under the stage, where a frame's difference decides what the underside
+ * stops, every frame is.
+ */
+function jumpFrames(
+  start: AirState,
+  lr: 1 | -1,
+  air: AirProfile,
+  record: (outcome: Outcome) => void,
+  step: number = PRE_JUMP_STEP,
+): AirState[] {
+  const frames: AirState[] = [];
+  const jumpRise = (air.jumpVy * air.jumpVy) / (2 * air.gravity);
+  record(
+    fallWalk(start, lr, air, air.floorY - jumpRise, (s, frame) => {
+      // Under the stage, the underside can be in the way of an earlier jump.
+      const underStage = s.y < 0 && Math.abs(s.x) < LEDGE_R_X + 800;
+      const settled =
+        !underStage && s.vy <= -air.tvel && s.vx * lr <= air.speedMax;
+      if (underStage || settled || frame % step === 0) frames.push(s);
+      return settled;
+    }),
+  );
+  return frames;
+}
+
+function jumped(s: AirState, lr: 1 | -1, air: AirProfile): AirState {
+  return {
+    x: s.x,
+    y: s.y,
+    vx: lr * STICK_TOWARD * air.jumpVelX,
+    vy: air.jumpVy,
+  };
+}
+
+/**
+ * Fall, double jump if there is one, fall, then `activate` on every `step`th
+ * frame for as long as that fall lasts, both ways.
+ */
+function searchWaits(
+  start: AirState,
+  jumpsRemaining: number,
+  air: AirProfile,
+  step: number,
+  record: (outcome: Outcome) => void,
+  done: () => boolean,
+  activate: (s: AirState, lr: 1 | -1) => void,
+): void {
+  // Toward the stage first: it usually settles the search.
+  for (const lr of start.x > 0 ? ([-1, 1] as const) : ([1, -1] as const)) {
+    if (done()) return;
+    const roots =
+      jumpsRemaining === 1
+        ? jumpFrames(start, lr, air, record).map((s) => jumped(s, lr, air))
+        : [start];
+    for (const root of roots) {
+      if (done()) return;
+      record(
+        fallWalk(root, lr, air, air.floorY, (s, frame) => {
+          if (frame % step === 0) activate(s, lr);
+          return done();
+        }),
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Link — Spin Attack, 0 jumps only (link_recovery_sim.py)
 // ---------------------------------------------------------------------------
 
-const LINK = {
+export const LINK = {
   GRAVITY: 3.4,
   TVEL_BASE: 64.0,
   AIR_ACCEL: 0.04,
@@ -1092,12 +1284,13 @@ const LINK = {
   // (1250_FTLinkAnimUpSpecialAir.c) changes status before its last physics step.
   SPINATTACK_DURATION_FRAMES: 99,
   FALLSPECIAL_DRIFT: 0.6,
-  MAX_DELAY_FRAMES: 90,
   // Jump formula constants (225_LinkMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.7,
   JUMP_HEIGHT_BASE: 36.0,
   JUMPAERIAL_HEIGHT: 0.9,
   JUMPAERIAL_VEL_X: 0.35,
+  // More than the most the up special can climb.
+  MAX_CLIMB: 1600,
 };
 
 /**
@@ -1106,7 +1299,7 @@ const LINK = {
  * confirmed against the full dLinkMain_attr table (every other field -- jump formula constants,
  * air accel/speed, cliffcatch reach -- is unchanged, single-value, no region gating).
  */
-const LINK_JP: typeof LINK = {
+export const LINK_JP: typeof LINK = {
   ...LINK,
   GRAVITY: 3.2,
   SPINATTACK_AIR_VEL_Y: 71.0,
@@ -1175,7 +1368,7 @@ function linkOutcomeThisFrame(
   return null;
 }
 
-function linkSimulateUpB(
+export function linkSimulateUpB(
   x0: number,
   y0: number,
   vx0: number,
@@ -1242,6 +1435,7 @@ function linkSimulateUpB(
   const cap = attrs.AIR_SPEED_MAX_X * attrs.FALLSPECIAL_DRIFT;
   vx = clampMagnitude(vx, cap);
   for (let frame = 0; frame < MAX_HELPLESS_FRAMES; frame++) {
+    if (vy <= 0 && y < -attrs.CLIFFCATCH_Y) break;
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
@@ -1306,86 +1500,35 @@ function linkRecoveryOutcomes(
 ): RecoveryOutcomes {
   let reachedLedge = false;
   let reachedStage = false;
-  for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    let jumpVx0: number, jumpVy0: number;
-    if (jumpsRemaining === 1) {
-      jumpVx0 = targetLr * STICK_TOWARD * attrs.JUMPAERIAL_VEL_X;
-      jumpVy0 =
-        (80 * attrs.JUMP_HEIGHT_MUL + attrs.JUMP_HEIGHT_BASE) *
-        attrs.JUMPAERIAL_HEIGHT;
-    } else {
-      jumpVx0 = vx0;
-      jumpVy0 = vy0;
-    }
-    for (let delay = 0; delay <= attrs.MAX_DELAY_FRAMES; delay++) {
-      if (reachedLedge && reachedStage) break;
-      let x = x0;
-      let y = y0;
-      let vx = jumpVx0;
-      let vy = jumpVy0;
-      let outcome: Outcome = null;
-      let died = false;
-      for (let frame = 0; frame < delay; frame++) {
-        const prevX = x;
-        const prevY = y;
-        vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
-        vx = clampAirVelX(
-          vx,
-          targetLr * STICK_TOWARD,
-          attrs.AIR_ACCEL,
-          attrs.AIR_SPEED_MAX_X,
-        );
-        x += vx;
-        y += vy;
-        if (prevY < 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_MEDIUM,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        outcome = linkOutcomeThisFrame(
-          prevX,
-          prevY,
-          x,
-          y,
-          targetLr,
-          attrs.CLIFFCATCH_X,
-          attrs.CLIFFCATCH_Y,
-        );
-        if (outcome) break;
-        if (prevY >= 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_MEDIUM,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        if (y < DEATH_Y) {
-          died = true;
-          break;
-        }
-      }
-      if (outcome === null && !died) {
-        outcome = linkSimulateUpB(x, y, vx, targetLr, attrs);
-      }
-      if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-      if (outcome === "stage" || outcome === "both") reachedStage = true;
-    }
-  }
+  const record = (outcome: Outcome): void => {
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  };
+  const done = (): boolean => reachedLedge && reachedStage;
+  const air = airProfile(
+    attrs,
+    HULL_MEDIUM,
+    -attrs.CLIFFCATCH_Y - attrs.MAX_CLIMB,
+    (lr, px, py, x, y) =>
+      linkOutcomeThisFrame(
+        px,
+        py,
+        x,
+        y,
+        lr,
+        attrs.CLIFFCATCH_X,
+        attrs.CLIFFCATCH_Y,
+      ),
+  );
+  searchWaits(
+    { x: x0, y: y0, vx: vx0, vy: vy0 },
+    jumpsRemaining,
+    air,
+    1,
+    record,
+    done,
+    (s, lr) => record(linkSimulateUpB(s.x, s.y, s.vx, lr, attrs)),
+  );
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
 }
 
@@ -1467,13 +1610,14 @@ const PIKA = {
   ANGLE_STEPS: 36,
   MAGNITUDE_SAMPLES: [60.0, 70.0, 80.0],
   MAX_HELPLESS_FRAMES: 400,
-  MAX_ACTIVATION_DELAY_FRAMES: 90,
   // Coarser than DK/Samus/Fox's step-1 -- Pikachu's per-delay cost (angle x magnitude x
   // recursive second-zip search) is ~75ms per activation attempt, vs their single cheap
   // simulation. Step-1 took 13.7s worst-case in the Python port; step-5 cuts that to ~2-3s
   // while verified (against a full step-1 sweep near the boundary) not to change the
   // classification at any tested point -- see recovery-analysis-plan.md.
   ACTIVATION_DELAY_STEP: 5,
+  // More than the most the up special can climb.
+  MAX_CLIMB: 3000,
 };
 
 type PikaAngle = number | "straight_up";
@@ -2036,6 +2180,7 @@ function pikaSimulateHelpless(
   let vx = vx0;
   let vy = vy0;
   for (let frame = 0; frame < PIKA.MAX_HELPLESS_FRAMES; frame++) {
+    if (vy <= 0 && y < -PIKA.CLIFFCATCH_Y) break;
     const prevX = x;
     const prevY = y;
     // Falling (applyGravity keeps a non-positive vy non-positive) and already below the lowest
@@ -2166,7 +2311,7 @@ function pikaCanonicalProbe(
   );
 }
 
-function pikaTryActivation(
+export function pikaTryActivation(
   x0: number,
   y0: number,
 ): { reachedLedge: boolean; reachedStage: boolean } {
@@ -2236,93 +2381,31 @@ export function pikachuRecoveryOutcomes(
     if (probe.reachedLedge) reachedLedge = true;
   }
 
-  for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    let jumpVx0: number, jumpVy0: number;
-    if (jumpsRemaining === 1) {
-      jumpVx0 = targetLr * STICK_TOWARD * PIKA.JUMPAERIAL_VEL_X;
-      jumpVy0 =
-        (80 * PIKA.JUMP_HEIGHT_MUL + PIKA.JUMP_HEIGHT_BASE) *
-        PIKA.JUMPAERIAL_HEIGHT;
-    } else {
-      jumpVx0 = vx0;
-      jumpVy0 = vy0;
-    }
-    for (
-      let delay = 0;
-      delay <= PIKA.MAX_ACTIVATION_DELAY_FRAMES;
-      delay += PIKA.ACTIVATION_DELAY_STEP
-    ) {
-      if (reachedLedge && reachedStage) break;
-      let x = x0;
-      let y = y0;
-      let vx = jumpVx0;
-      let vy = jumpVy0;
-      let died = false;
-      let activated = false;
-      for (let frame = 0; frame < delay; frame++) {
-        const prevX = x;
-        const prevY = y;
-        vy = applyGravity(vy, PIKA.GRAVITY, PIKA.TVEL_BASE);
-        vx = clampAirVelX(
-          vx,
-          targetLr * STICK_TOWARD,
-          PIKA.AIR_ACCEL,
-          PIKA.AIR_SPEED_MAX_X,
-        );
-        x += vx;
-        y += vy;
-        if (prevY < 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_PIKACHU,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        const outcome = outcomeThisFrame(
-          prevX,
-          prevY,
-          x,
-          y,
-          PIKA.CLIFFCATCH_X,
-          PIKA.CLIFFCATCH_Y,
-        );
-        if (outcome) {
-          if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-          if (outcome === "stage" || outcome === "both") reachedStage = true;
-          activated = true;
-          break;
-        }
-        if (prevY >= 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_PIKACHU,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        if (y < DEATH_Y) {
-          died = true;
-          break;
-        }
-      }
-      if (died || activated) continue;
-      const { reachedLedge: l, reachedStage: s } = pikaTryActivation(x, y);
-      reachedLedge = reachedLedge || l;
-      reachedStage = reachedStage || s;
-    }
-  }
+  const record = (outcome: Outcome): void => {
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  };
+  const done = (): boolean => reachedLedge && reachedStage;
+  const air = airProfile(
+    PIKA,
+    HULL_PIKACHU,
+    -PIKA.CLIFFCATCH_Y - PIKA.MAX_CLIMB,
+    (_lr, px, py, x, y) =>
+      outcomeThisFrame(px, py, x, y, PIKA.CLIFFCATCH_X, PIKA.CLIFFCATCH_Y),
+  );
+  searchWaits(
+    { x: x0, y: y0, vx: vx0, vy: vy0 },
+    jumpsRemaining,
+    air,
+    PIKA.ACTIVATION_DELAY_STEP,
+    record,
+    done,
+    (s) => {
+      const r = pikaTryActivation(s.x, s.y);
+      reachedLedge ||= r.reachedLedge;
+      reachedStage ||= r.reachedStage;
+    },
+  );
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
 }
 
@@ -2352,12 +2435,13 @@ const SAMUS = {
   // The 48-frame animation (1098_FTSamusAnimScrewAttackAir.c) changes status before
   // its last physics step.
   MOVE_DURATION_FRAMES: 47,
-  MAX_DELAY_FRAMES: 90,
   // Jump formula constants (217_SamusMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.5,
   JUMP_HEIGHT_BASE: 36.0,
   JUMPAERIAL_HEIGHT: 0.94,
   JUMPAERIAL_VEL_X: 0.35,
+  // More than the most the up special can climb.
+  MAX_CLIMB: 1300,
 };
 
 function samusSimulateScrewAttack(
@@ -2421,6 +2505,7 @@ function samusSimulateScrewAttack(
   const cap = SAMUS.AIR_SPEED_MAX_X * SAMUS.FALLSPECIAL_DRIFT;
   vx = clampMagnitude(vx, cap);
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
+    if (vy <= 0 && y < -SAMUS.CLIFFCATCH_Y) break;
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, SAMUS.GRAVITY, SAMUS.TVEL_BASE);
@@ -2482,85 +2567,27 @@ function samusRecoveryOutcomes(
 ): RecoveryOutcomes {
   let reachedLedge = false;
   let reachedStage = false;
-  for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    let jumpVx0: number, jumpVy0: number;
-    if (jumpsRemaining === 1) {
-      jumpVx0 = targetLr * STICK_TOWARD * SAMUS.JUMPAERIAL_VEL_X;
-      jumpVy0 =
-        (80 * SAMUS.JUMP_HEIGHT_MUL + SAMUS.JUMP_HEIGHT_BASE) *
-        SAMUS.JUMPAERIAL_HEIGHT;
-    } else {
-      jumpVx0 = vx0;
-      jumpVy0 = vy0;
-    }
-    for (let delay = 0; delay <= SAMUS.MAX_DELAY_FRAMES; delay++) {
-      if (reachedLedge && reachedStage) break;
-      let x = x0;
-      let y = y0;
-      let vx = jumpVx0;
-      let vy = jumpVy0;
-      let outcome: Outcome = null;
-      let died = false;
-      for (let frame = 0; frame < delay; frame++) {
-        const prevX = x;
-        const prevY = y;
-        vy = applyGravity(vy, SAMUS.GRAVITY, SAMUS.TVEL_BASE);
-        vx = clampAirVelX(
-          vx,
-          targetLr * STICK_TOWARD,
-          SAMUS.AIR_ACCEL,
-          SAMUS.AIR_SPEED_MAX_X,
-        );
-        x += vx;
-        y += vy;
-        if (prevY < 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_HEAVY,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        outcome = outcomeThisFrame(
-          prevX,
-          prevY,
-          x,
-          y,
-          SAMUS.CLIFFCATCH_X,
-          SAMUS.CLIFFCATCH_Y,
-        );
-        if (outcome) break;
-        if (prevY >= 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_HEAVY,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        if (y < DEATH_Y) {
-          died = true;
-          break;
-        }
-      }
-      if (outcome === null && !died) {
-        outcome = samusSimulateScrewAttack(x, y, vx, targetLr);
-      }
-      if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-      if (outcome === "stage" || outcome === "both") reachedStage = true;
-    }
-  }
+  const record = (outcome: Outcome): void => {
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  };
+  const done = (): boolean => reachedLedge && reachedStage;
+  const air = airProfile(
+    SAMUS,
+    HULL_HEAVY,
+    -SAMUS.CLIFFCATCH_Y - SAMUS.MAX_CLIMB,
+    (_lr, px, py, x, y) =>
+      outcomeThisFrame(px, py, x, y, SAMUS.CLIFFCATCH_X, SAMUS.CLIFFCATCH_Y),
+  );
+  searchWaits(
+    { x: x0, y: y0, vx: vx0, vy: vy0 },
+    jumpsRemaining,
+    air,
+    1,
+    record,
+    done,
+    (s, lr) => record(samusSimulateScrewAttack(s.x, s.y, s.vx, lr)),
+  );
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
 }
 
@@ -2602,12 +2629,13 @@ const DK = {
   // The 100-frame animation (941_FTDonkeyAnimSpinningKongAir.c) changes status before
   // its last physics step. The hitbox script ends at 73, but the move's physics carry on.
   MOVE_DURATION_FRAMES: 99,
-  MAX_DELAY_FRAMES: 90,
   // Jump formula constants (213_DonkeyMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.47,
   JUMP_HEIGHT_BASE: 55.0,
   JUMPAERIAL_HEIGHT: 0.91,
   JUMPAERIAL_VEL_X: 0.5,
+  // More than the most the up special can climb.
+  MAX_CLIMB: 1000,
 };
 
 /**
@@ -2823,6 +2851,7 @@ function dkSimulateHelpless(
   let vx = clampMagnitude(vx0, cap);
   let vy = vy0;
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
+    if (vy <= 0 && y < -DK.CLIFFCATCH_Y) break;
     const prevX = x;
     const prevY = y;
     // Falling and below the lowest height any outcome check can fire from.
@@ -2887,44 +2916,47 @@ function dkRecoveryOutcomes(
 ): RecoveryOutcomes {
   let reachedLedge = false;
   let reachedStage = false;
+  const record = (outcome: Outcome): void => {
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  };
+  const done = (): boolean => reachedLedge && reachedStage;
+  const air = airProfile(
+    DK,
+    HULL_HEAVY,
+    -DK.CLIFFCATCH_Y - DK.MAX_CLIMB,
+    (_lr, px, py, x, y) =>
+      outcomeThisFrame(px, py, x, y, DK.CLIFFCATCH_X, DK.CLIFFCATCH_Y),
+  );
+  const start: AirState = { x: x0, y: y0, vx: vx0, vy: vy0 };
   for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    let jumpVx0: number, jumpVy0: number;
-    if (jumpsRemaining === 1) {
-      jumpVx0 = targetLr * STICK_TOWARD * DK.JUMPAERIAL_VEL_X;
-      jumpVy0 =
-        (80 * DK.JUMP_HEIGHT_MUL + DK.JUMP_HEIGHT_BASE) * DK.JUMPAERIAL_HEIGHT;
-    } else {
-      jumpVx0 = vx0;
-      jumpVy0 = vy0;
-    }
-    for (let delay = 0; delay <= DK.MAX_DELAY_FRAMES; delay++) {
-      if (reachedLedge && reachedStage) break;
-      const phase = dkEvaluatePhase(
-        x0,
-        y0,
-        jumpVx0,
-        jumpVy0,
-        DK.GRAVITY,
-        DK.TVEL_BASE,
-        targetLr,
-        DK.AIR_ACCEL,
-        DK.AIR_SPEED_MAX_X,
-        delay,
-      );
-      let outcome = phase.outcome;
-      if (outcome === null && !phase.died) {
-        const [x, y, vx] = phase.endState!;
-        outcome = dkSimulateSpinningKong(
-          x,
-          y,
-          vx,
+    if (done()) break;
+    const roots =
+      jumpsRemaining === 1
+        ? jumpFrames(start, targetLr, air, record).map((s) =>
+            jumped(s, targetLr, air),
+          )
+        : [start];
+    for (const root of roots) {
+      for (let delay = 0; !done(); delay++) {
+        const phase = dkEvaluatePhase(
+          root.x,
+          root.y,
+          root.vx,
+          root.vy,
+          DK.GRAVITY,
+          DK.TVEL_BASE,
           targetLr,
-          spinningKongAirVelY,
+          DK.AIR_ACCEL,
+          DK.AIR_SPEED_MAX_X,
+          delay,
         );
+        record(phase.outcome);
+        if (phase.outcome !== null || phase.died) break;
+        const [x, y, vx, vy] = phase.endState!;
+        record(dkSimulateSpinningKong(x, y, vx, targetLr, spinningKongAirVelY));
+        if (vy <= 0 && y < air.floorY) break;
       }
-      if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-      if (outcome === "stage" || outcome === "both") reachedStage = true;
     }
   }
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
@@ -3016,84 +3048,29 @@ export function dkRecoveryOutcomesFrameStepped(
 ): RecoveryOutcomes {
   let reachedLedge = false;
   let reachedStage = false;
-  for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    let jumpVx0: number, jumpVy0: number;
-    if (jumpsRemaining === 1) {
-      jumpVx0 = targetLr * STICK_TOWARD * DK.JUMPAERIAL_VEL_X;
-      jumpVy0 =
-        (80 * DK.JUMP_HEIGHT_MUL + DK.JUMP_HEIGHT_BASE) * DK.JUMPAERIAL_HEIGHT;
-    } else {
-      jumpVx0 = vx0;
-      jumpVy0 = vy0;
-    }
-    for (let delay = 0; delay <= DK.MAX_DELAY_FRAMES; delay++) {
-      if (reachedLedge && reachedStage) break;
-      let x = x0;
-      let y = y0;
-      let vx = jumpVx0;
-      let vy = jumpVy0;
-      let outcome: Outcome = null;
-      let died = y0 < DEATH_Y;
-      for (let frame = 0; !died && frame < delay; frame++) {
-        const prevX = x;
-        const prevY = y;
-        vy = applyGravity(vy, DK.GRAVITY, DK.TVEL_BASE);
-        vx = clampAirVelX(
-          vx,
-          targetLr * STICK_TOWARD,
-          DK.AIR_ACCEL,
-          DK.AIR_SPEED_MAX_X,
-        );
-        x += vx;
-        y += vy;
-        if (prevY < 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_HEAVY,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        outcome = outcomeThisFrame(
-          prevX,
-          prevY,
-          x,
-          y,
-          DK.CLIFFCATCH_X,
-          DK.CLIFFCATCH_Y,
-        );
-        if (outcome) break;
-        if (prevY >= 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_HEAVY,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        if (y < DEATH_Y) {
-          died = true;
-          break;
-        }
-      }
-      if (outcome === null && !died) {
-        outcome = dkSimulateSpinningKongFrameStepped(x, y, vx, targetLr);
-      }
+  const air = airProfile(
+    DK,
+    HULL_HEAVY,
+    -DK.CLIFFCATCH_Y - DK.MAX_CLIMB,
+    (_lr, px, py, x, y) =>
+      outcomeThisFrame(px, py, x, y, DK.CLIFFCATCH_X, DK.CLIFFCATCH_Y),
+  );
+  searchWaits(
+    { x: x0, y: y0, vx: vx0, vy: vy0 },
+    jumpsRemaining,
+    air,
+    1,
+    (outcome) => {
       if (outcome === "ledge" || outcome === "both") reachedLedge = true;
       if (outcome === "stage" || outcome === "both") reachedStage = true;
-    }
-  }
+    },
+    () => reachedLedge && reachedStage,
+    (s, lr) => {
+      const outcome = dkSimulateSpinningKongFrameStepped(s.x, s.y, s.vx, lr);
+      if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+      if (outcome === "stage" || outcome === "both") reachedStage = true;
+    },
+  );
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
 }
 
@@ -3130,7 +3107,8 @@ const FOX = {
   JUMPAERIAL_HEIGHT: 1.1,
   JUMPAERIAL_VEL_X: 0.5,
   ANGLE_STEPS: 36,
-  MAX_ACTIVATION_DELAY_FRAMES: 90,
+  // More than the most the up special can climb.
+  MAX_CLIMB: 3500,
 };
 
 // FTFOX_FIREFOX_BOUND_ANGLE = 20 deg (ftfox.h, ftfoxspecialhi.c:241-268):
@@ -3308,6 +3286,7 @@ function foxSimulateHelpless(
   let vy = vy0;
   const cap = FOX.AIR_SPEED_MAX_X * FOX.FALLSPECIAL_DRIFT;
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
+    if (vy <= 0 && y < -FOX.CLIFFCATCH_Y) break;
     const prevX = x;
     const prevY = y;
     // Falling and below the lowest height any outcome check can fire from.
@@ -3400,94 +3379,33 @@ function foxRecoveryOutcomes(
   vy0: number,
   jumpsRemaining: number,
 ): RecoveryOutcomes {
-  // Fox's activation zeroes vy outright (not just caps it), so entering with any positive vy
-  // and pressing B immediately discards it -- same failure class as DK's validated miss, just
-  // more severe. Search over how long to wait before activating at all, mirroring DK/Samus.
   let reachedLedge = false;
   let reachedStage = false;
-  for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    let jumpVx0: number, jumpVy0: number;
-    if (jumpsRemaining === 1) {
-      jumpVx0 = targetLr * STICK_TOWARD * FOX.JUMPAERIAL_VEL_X;
-      jumpVy0 =
-        (80 * FOX.JUMP_HEIGHT_MUL + FOX.JUMP_HEIGHT_BASE) *
-        FOX.JUMPAERIAL_HEIGHT;
-    } else {
-      jumpVx0 = vx0;
-      jumpVy0 = vy0;
-    }
-    for (let delay = 0; delay <= FOX.MAX_ACTIVATION_DELAY_FRAMES; delay++) {
-      if (reachedLedge && reachedStage) break;
-      let x = x0;
-      let y = y0;
-      let vx = jumpVx0;
-      let vy = jumpVy0;
-      let died = false;
-      let activated = false;
-      for (let frame = 0; frame < delay; frame++) {
-        const prevX = x;
-        const prevY = y;
-        vy = applyGravity(vy, FOX.GRAVITY, FOX.TVEL_BASE);
-        vx = clampAirVelX(
-          vx,
-          targetLr * STICK_TOWARD,
-          FOX.AIR_ACCEL,
-          FOX.AIR_SPEED_MAX_X,
-        );
-        x += vx;
-        y += vy;
-        if (prevY < 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_MEDIUM,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        const outcome = outcomeThisFrame(
-          prevX,
-          prevY,
-          x,
-          y,
-          FOX.CLIFFCATCH_X,
-          FOX.CLIFFCATCH_Y,
-        );
-        if (outcome) {
-          if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-          if (outcome === "stage" || outcome === "both") reachedStage = true;
-          activated = true;
-          break;
-        }
-        if (prevY >= 0) {
-          const coll = resolveDreamLandUndersideCollision(
-            prevX,
-            prevY,
-            x,
-            y,
-            HULL_MEDIUM,
-          );
-          if (coll.collided) {
-            x = coll.x;
-            y = coll.y;
-          }
-        }
-        if (y < DEATH_Y) {
-          died = true;
-          break;
-        }
-      }
-      if (died || activated) continue;
-      const { reachedLedge: l, reachedStage: s } = foxTryActivation(x, y, vx);
-      reachedLedge = reachedLedge || l;
-      reachedStage = reachedStage || s;
-    }
-  }
+  const record = (outcome: Outcome): void => {
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  };
+  const done = (): boolean => reachedLedge && reachedStage;
+  const air = airProfile(
+    FOX,
+    HULL_MEDIUM,
+    -FOX.CLIFFCATCH_Y - FOX.MAX_CLIMB,
+    (_lr, px, py, x, y) =>
+      outcomeThisFrame(px, py, x, y, FOX.CLIFFCATCH_X, FOX.CLIFFCATCH_Y),
+  );
+  searchWaits(
+    { x: x0, y: y0, vx: vx0, vy: vy0 },
+    jumpsRemaining,
+    air,
+    1,
+    record,
+    done,
+    (s) => {
+      const r = foxTryActivation(s.x, s.y, s.vx);
+      reachedLedge ||= r.reachedLedge;
+      reachedStage ||= r.reachedStage;
+    },
+  );
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
 }
 
@@ -3754,39 +3672,46 @@ function noUpBRecoveryOutcomes(
 ): RecoveryOutcomes {
   let reachedLedge = false;
   let reachedStage = false;
+  const record = (outcome: Outcome): void => {
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  };
+  const air: AirProfile = {
+    gravity: attr.gravity,
+    tvel: attr.tvelBase,
+    accel: attr.airAccel,
+    speedMax: attr.airSpeedMaxX,
+    jumpVelX: attr.jumpaerialVelX,
+    jumpVy:
+      (80 * attr.jumpHeightMul + attr.jumpHeightBase) * attr.jumpaerialHeight,
+    hull: attr.hull,
+    floorY: DEATH_Y,
+    check: (_lr, px, py, cx, cy) =>
+      outcomeThisFrame(px, py, cx, cy, attr.cliffcatchX, attr.cliffcatchY),
+  };
+  const start: AirState = { x, y, vx, vy };
   for (const targetLr of [1, -1] as const) {
     if (reachedLedge && reachedStage) break;
-    const outcomes: Outcome[] = [];
-    if (jumpsRemaining === 1 && attr.doubleJumpDyCurve) {
-      // Root-motion double jump (Yoshi): vy resets to 0 at activation and is then replayed from
-      // the decomp-decoded curve; vx is NOT reset. Also try NOT using the jump at all
-      // (plain freefall from the current vx/vy) -- the curve's first several frames actually
-      // sink DOWN before climbing (an animation wind-up dip), so for an entry already falling
-      // at/near terminal velocity with height/drift room to spare, spending the jump can be
-      // strictly worse than just drifting straight to the stage. When starting below Dream Land's
-      // underside ceiling outside ±1972, also try rising straight up past the ceiling height
-      // before drifting inward so immediate inward drift doesn't bonk into the flat roof.
-      outcomes.push(simulateYoshiDoubleJump(x, y, vx, targetLr, attr, false));
-      if (y <= attr.hull.ceilY && Math.abs(x) > DREAM_LAND_HULL_BOTTOM_HALF_X) {
-        outcomes.push(simulateYoshiDoubleJump(x, y, vx, targetLr, attr, true));
+    // The jump sinks before it climbs, or may not help, so keeping it counts.
+    record(noUpBSimulateFreefall(x, y, vx, vy, attr, targetLr));
+    if (jumpsRemaining !== 1) continue;
+    // A fall costs little to simulate, so every frame is tried.
+    for (const s of jumpFrames(start, targetLr, air, record, 1)) {
+      if (reachedLedge && reachedStage) break;
+      if (attr.doubleJumpDyCurve) {
+        record(simulateYoshiDoubleJump(s.x, s.y, s.vx, targetLr, attr, false));
+        // Below the stage's underside ceiling outside its bottom, also rise
+        // past the ceiling before drifting in.
+        if (
+          s.y <= attr.hull.ceilY &&
+          Math.abs(s.x) > DREAM_LAND_HULL_BOTTOM_HALF_X
+        ) {
+          record(simulateYoshiDoubleJump(s.x, s.y, s.vx, targetLr, attr, true));
+        }
+      } else {
+        const j = jumped(s, targetLr, air);
+        record(noUpBSimulateFreefall(j.x, j.y, j.vx, j.vy, attr, targetLr));
       }
-      outcomes.push(noUpBSimulateFreefall(x, y, vx, vy, attr, targetLr));
-    } else {
-      let vx0 = vx;
-      let vy0 = vy;
-      if (jumpsRemaining === 1) {
-        // Standard single-aerial-jump formula (Jigglypuff only reaches here -- confirmed
-        // identical to every other non-root-motion character's first aerial jump).
-        vy0 =
-          (80 * attr.jumpHeightMul + attr.jumpHeightBase) *
-          attr.jumpaerialHeight;
-        vx0 = targetLr * STICK_TOWARD * attr.jumpaerialVelX;
-      }
-      outcomes.push(noUpBSimulateFreefall(x, y, vx0, vy0, attr, targetLr));
-    }
-    for (const outcome of outcomes) {
-      if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-      if (outcome === "stage" || outcome === "both") reachedStage = true;
     }
   }
   return { canReachLedge: reachedLedge, canReachStage: reachedStage };
@@ -3841,7 +3766,8 @@ const FALCON = {
   FALCONDIVE_AIR_ACCEL_MUL: 1.1,
   FALCONDIVE_AIR_SPEED_MAX_MUL: 0.8,
   FALLSPECIAL_DRIFT: 0.72,
-  MAX_DELAY_FRAMES: 240,
+  // More than the most Falcon Dive can climb.
+  MAX_CLIMB: 2000,
 };
 
 /**
@@ -3978,6 +3904,7 @@ function falconSimulateDiveAndBeyond(
   );
   let vy = FALCON_DIVE_FINAL_VY;
   for (let i = 0; i < 1000; i++) {
+    if (vy <= 0 && y < -attrs.CLIFFCATCH_Y) break;
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, attrs.GRAVITY, attrs.TVEL_BASE);
@@ -4148,7 +4075,7 @@ function falconDelayThenDive(
   let ledge = false;
   let stage = false;
   let { x, y, vx, vy } = start;
-  for (let delay = 0; delay <= attrs.MAX_DELAY_FRAMES; delay++) {
+  for (let delay = 0; delay <= MAX_FALL_FRAMES; delay++) {
     if (ledge && stage) break;
     const outcome = falconSimulateDiveAndBeyond(x, y, targetLr, attrs);
     if (outcome === "ledge" || outcome === "both") ledge = true;
@@ -4206,6 +4133,7 @@ function falconDelayThenDive(
       }
     }
     if (y < DEATH_Y) break;
+    if (vy <= 0 && y < -attrs.CLIFFCATCH_Y - attrs.MAX_CLIMB) break;
   }
   return { ledge, stage };
 }
@@ -4295,78 +4223,85 @@ function falconRecoveryOutcomes(
     reachedLedge ||= r.ledge;
     reachedStage ||= r.stage;
   };
-  for (const targetLr of [1, -1] as const) {
-    if (reachedLedge && reachedStage) break;
-    const afterJump: FalconState =
-      jumpsRemaining === 1
-        ? {
-            x: x0,
-            y: y0,
-            vx: targetLr * STICK_TOWARD * attrs.JUMPAERIAL_VEL_X,
-            vy:
-              (80 * attrs.JUMP_HEIGHT_MUL + attrs.JUMP_HEIGHT_BASE) *
-              attrs.JUMPAERIAL_HEIGHT,
-          }
-        : { x: x0, y: y0, vx: vx0, vy: vy0 };
+  const air = airProfile(
+    attrs,
+    HULL_MEDIUM,
+    -attrs.CLIFFCATCH_Y - attrs.MAX_CLIMB,
+    (_lr, px, py, x, y) =>
+      outcomeThisFrame(px, py, x, y, attrs.CLIFFCATCH_X, attrs.CLIFFCATCH_Y),
+  );
+  const start: FalconState = { x: x0, y: y0, vx: vx0, vy: vy0 };
+  const jumpStates = (lr: 1 | -1): FalconState[] =>
+    jumpsRemaining === 1
+      ? jumpFrames(start, lr, air, (outcome) =>
+          record({
+            ledge: outcome === "ledge" || outcome === "both",
+            stage: outcome === "stage" || outcome === "both",
+          }),
+        ).map((s) => jumped(s, lr, air))
+      : [start];
+  const searches = ([1, -1] as const).map((targetLr) => ({
+    targetLr,
+    roots: jumpStates(targetLr),
+  }));
+  // Every dive first: a punch costs far more to try.
+  for (const { targetLr, roots } of searches) {
+    for (const afterJump of roots) {
+      if (reachedLedge && reachedStage) break;
 
-    // (a) Fall, then Falcon Dive.
-    record(falconDelayThenDive(afterJump, targetLr, attrs));
-    if (reachedLedge && reachedStage) break;
+      // (a) Fall, then Falcon Dive.
+      record(falconDelayThenDive(afterJump, targetLr, attrs));
+    }
 
     // When starting below Dream Land's underside ceiling, also allow jumping/drifting
     // outward around the corner (-targetLr) before turning around with Falcon Dive
     // inward (targetLr).
     if (y0 <= HULL_MEDIUM.ceilY && !(reachedLedge && reachedStage)) {
       const clearLr: 1 | -1 = targetLr === 1 ? -1 : 1;
-      const clearStart: FalconState =
-        jumpsRemaining === 1
-          ? {
-              x: x0,
-              y: y0,
-              vx: clearLr * STICK_TOWARD * attrs.JUMPAERIAL_VEL_X,
-              vy:
-                (80 * attrs.JUMP_HEIGHT_MUL + attrs.JUMP_HEIGHT_BASE) *
-                attrs.JUMPAERIAL_HEIGHT,
-            }
-          : { x: x0, y: y0, vx: vx0, vy: vy0 };
-      record(falconDelayThenDive(clearStart, targetLr, attrs, clearLr));
-      if (reachedLedge && reachedStage) break;
-    }
-
-    // (b) Aerial Falcon Punch (0 deg or +30 deg upward, available at both j=1 and j=0 --
-    // `ftcaptainspecialn.c` has no jump requirement) -> fall, then Falcon Dive.
-    for (const punchDelay of FALCON_PUNCH_DELAYS) {
-      if (reachedLedge && reachedStage) break;
-      const beforePunch = falconFreefall(
-        afterJump,
-        punchDelay,
-        targetLr,
-        attrs,
-      );
-      if (beforePunch.died) continue;
-      if (beforePunch.outcome) {
-        record({
-          ledge:
-            beforePunch.outcome === "ledge" || beforePunch.outcome === "both",
-          stage:
-            beforePunch.outcome === "stage" || beforePunch.outcome === "both",
-        });
-        continue;
-      }
-      for (const angle of FALCON_PUNCH_ANGLES) {
+      for (const clearStart of jumpStates(clearLr)) {
+        record(falconDelayThenDive(clearStart, targetLr, attrs, clearLr));
         if (reachedLedge && reachedStage) break;
-        const punch = falconSimulatePunch(
-          beforePunch.end,
+      }
+    }
+  }
+  // (b) Aerial Falcon Punch (0 deg or +30 deg upward, available at both j=1 and j=0 --
+  // `ftcaptainspecialn.c` has no jump requirement) -> fall, then Falcon Dive.
+  for (const { targetLr, roots } of searches) {
+    for (const afterJump of roots) {
+      if (reachedLedge && reachedStage) break;
+      for (const punchDelay of FALCON_PUNCH_DELAYS) {
+        if (reachedLedge && reachedStage) break;
+        const beforePunch = falconFreefall(
+          afterJump,
+          punchDelay,
           targetLr,
           attrs,
-          angle,
         );
-        if (punch.died) continue;
-        if (punch.landed) {
-          record({ ledge: true, stage: true });
+        if (beforePunch.died) continue;
+        if (beforePunch.outcome) {
+          record({
+            ledge:
+              beforePunch.outcome === "ledge" || beforePunch.outcome === "both",
+            stage:
+              beforePunch.outcome === "stage" || beforePunch.outcome === "both",
+          });
           continue;
         }
-        record(falconDelayThenDive(punch.end, targetLr, attrs));
+        for (const angle of FALCON_PUNCH_ANGLES) {
+          if (reachedLedge && reachedStage) break;
+          const punch = falconSimulatePunch(
+            beforePunch.end,
+            targetLr,
+            attrs,
+            angle,
+          );
+          if (punch.died) continue;
+          if (punch.landed) {
+            record({ ledge: true, stage: true });
+            continue;
+          }
+          record(falconDelayThenDive(punch.end, targetLr, attrs));
+        }
       }
     }
   }
@@ -4407,7 +4342,6 @@ const KIRBY = {
   LAST_JUMP_VEL_Y: 40.0,
   JUMPAERIAL_VEL_X: 0.45,
   FINALCUTTER_AIR_ACCEL_MUL: 0.5,
-  MAX_DELAY_FRAMES: 200,
   PRE_JUMP_DELAY_STEP: 10,
 };
 
@@ -4655,7 +4589,7 @@ function kirbyDelayThenFinalCutter(
   let y = y0;
   let vx = vx0;
   let vy = vy0;
-  for (let delay = 0; delay <= KIRBY.MAX_DELAY_FRAMES; delay++) {
+  for (let delay = 0; delay <= MAX_FALL_FRAMES; delay++) {
     if (isDone()) return;
     record(kirbySimulateFinalCutterAndBeyond(x, y, vx, targetLr, aimX));
     if (isDone()) return;
@@ -4737,7 +4671,7 @@ function kirbySearchDirection(
   let y = y0;
   let vx = vx0;
   let vy = vy0;
-  for (let pre = 0; pre <= KIRBY.MAX_DELAY_FRAMES; pre++) {
+  for (let pre = 0; pre <= MAX_FALL_FRAMES; pre++) {
     if (isDone()) break;
     if (pre % KIRBY.PRE_JUMP_DELAY_STEP === 0 || pre === apexFrame) {
       const jumpStickX =
@@ -4976,7 +4910,7 @@ const MARIO_TORNADO_VEL_Y_TAP = 22.0;
 const MARIO_TORNADO_VEL_Y_CLAMP = 40.0;
 const MARIO_TORNADO_MASH_END_FRAME = 42; // `flag3 = 0, flag1 = 1` at frame 42
 const MARIO_TORNADO_TOTAL_FRAMES = 82; // `639_FTMarioAnimMarioTornadoAir.c` -> Fall at frame 82
-const MARIO_MAX_DELAY_FRAMES = 240;
+const MARIO_MAX_DELAY_FRAMES = MAX_FALL_FRAMES;
 const MARIO_FAST_DELAY_STEP = 10;
 const MARIO_MAX_PRE_TORNADO_DELAY = 120;
 
@@ -6243,7 +6177,7 @@ const NESS = {
   PKT2_MAX_TRAVEL: 3110.0, // sum_{k=1..28} (200 - k * 43/7) = 3108
 } as const;
 
-const NESS_MAX_DELAY_FRAMES = 180;
+const NESS_MAX_DELAY_FRAMES = MAX_FALL_FRAMES;
 const NESS_FAST_DELAY_STEP = 4;
 const NESS_MAX_PRE_JUMP_DELAY = 120;
 const NESS_FAST_PRE_JUMP_STEP = 10;
