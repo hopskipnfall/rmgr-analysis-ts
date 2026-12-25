@@ -1879,4 +1879,9 @@ describe("up special length and phases", () => {
       "reaches-stage",
     );
   });
+
+  it("Fox: Firefox charges for the start animation as well as the hold", () => {
+    expect(classify(0x01, -3159, -2535, 10, -5, 0, FALL_STATE, 1)).toBe("dead");
+    expect(classify(0x29, -5356, 99, -40, -15, 0, FALL_STATE, 1)).toBe("dead");
+  });
 });

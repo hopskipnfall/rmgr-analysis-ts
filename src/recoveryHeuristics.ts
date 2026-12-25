@@ -3100,7 +3100,7 @@ export function dkRecoveryOutcomesFrameStepped(
 // ---------------------------------------------------------------------------
 // Fox — Firefox, 0 jumps only (fox_recovery_sim.py)
 //
-// No delay-search fix needed here: Fox's hold phase is a MANDATORY fixed 35-frame windup with
+// No delay-search fix needed here: Fox's start and hold are a MANDATORY fixed 42-frame windup with
 // no timing choice at all (unlike DK/Samus, which press immediately by default), so there's no
 // "should I wait longer" decision to search over.
 // ---------------------------------------------------------------------------
@@ -3112,7 +3112,10 @@ const FOX = {
   AIR_SPEED_MAX_X: 36.0,
   CLIFFCATCH_X: 400.0,
   CLIFFCATCH_Y: 400.0,
-  LAUNCH_DELAY: 35,
+  // Physics frames from activation to the dash: 7 of SpecialAirHiStart (the 8-frame
+  // animation, 785_FTFoxAnimFireFoxStartAerial.c), then FTFOX_FIREFOX_LAUNCH_DELAY = 35 of
+  // Hold. The gravity delay runs across both.
+  LAUNCH_DELAY: 42,
   GRAVITY_DELAY: 15,
   HOLD_GRAVITY: 0.5,
   FIREFOX_VEL: 115.0,
