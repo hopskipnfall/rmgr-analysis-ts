@@ -1797,4 +1797,23 @@ describe("helpless (FallSpecial) air drift", () => {
       "reaches-stage",
     );
   });
+
+  it("Pikachu: momentum is cut to 0.4 of his air speed on becoming helpless", () => {
+    expect(classify(0x09, -12400, 6886, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
+  });
+
+  it("Pikachu: the stick steers the helpless fall", () => {
+    expect(classify(0x09, -14000, 20000, 0, 0, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  it("Fox: the stick steers the helpless fall", () => {
+    expect(classify(0x01, -6480, 562, -5, 0, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x01, -5258, -349, 0, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
 });

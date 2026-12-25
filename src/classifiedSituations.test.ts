@@ -27,7 +27,7 @@ const CHAR_KIRBY = 8; // unsupported by the classifier -- used for the edge-guar
 
 const DEAD_FIXTURE = { x: 20000, y: -5000, vx: 5, vy: -30 };
 const FREE_FIXTURE = { x: 3000, y: 0, vx: 0, vy: 0 };
-const CONTESTABLE_FIXTURE = { x: 5100, y: -500, vx: 0, vy: -10 };
+const CONTESTABLE_FIXTURE = { x: 5500, y: -500, vx: 0, vy: -10 };
 
 const ACTION_STATE_HITSTUN = 0x037;
 const ACTION_STATE_FALL = 0x039;

@@ -568,6 +568,8 @@ const MAX_HELPLESS_FRAMES = 400;
  * (all 737 bottom-blast-zone deaths in the reference corpus happened between y = -3322 and -3500).
  */
 const DEATH_Y = DREAM_LAND_BLAST_ZONE.bottomY;
+/** Sticks tried for a whole helpless fall by the moves whose search has no drift direction. */
+const HELPLESS_STICKS = [STICK_TOWARD, -STICK_TOWARD, 0];
 
 // ---------------------------------------------------------------------------
 // Closed-form replacements for the per-frame simulation primitives above
@@ -1449,6 +1451,8 @@ const PIKA = {
   VEL_BAK_MUL: 0.2,
   END_WINDOW_FRAME: 9,
   VEL_Y_DIV: 9.0,
+  // Length of the SpecialAirHiEnd animation (2089_FTPikachuAnimUpSpecialAirEnd.c).
+  END_ANIM_FRAMES: 46,
   FALLSPECIAL_DRIFT: 0.4,
   // Jump formula constants (243_PikachuMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 0.67,
@@ -1693,9 +1697,37 @@ const PIKA_FULL_REAIM_GRID = pikaFullReAimGrid();
 const PIKA_PRUNE_MARGIN = 1.0;
 const PIKA_OUTCOME_ABS_X_MAX = LEDGE_R_X + PIKA.CLIFFCATCH_X;
 /** Upper bound on total future |dx| while vx only decays by AIR_FRICTION per frame (the end window
- * and the helpless-fall tail both do exactly that): sum_k max(v - f*k, 0) <= v^2 / (2f). */
+ * and the rest of the end animation do exactly that): sum_k max(v - f*k, 0) <= v^2 / (2f). */
 function pikaFrictionDriftBound(vx: number): number {
   return (vx * vx) / (2 * PIKA.AIR_FRICTION);
+}
+
+const PIKA_HELPLESS_SPEED_MAX = PIKA.AIR_SPEED_MAX_X * PIKA.FALLSPECIAL_DRIFT;
+
+/** Upper bound on the frames from (y, vy) during which an outcome check can still fire. */
+function pikaFramesAboveOutcomeFloor(y: number, vy: number): number {
+  const rising = Math.max(vy, 0);
+  // The end window can lift by up to (VEL_Y_DIV - 1) * vy before gravity takes over.
+  const rise =
+    (PIKA.VEL_Y_DIV - 1) * rising +
+    (rising * rising) / (2 * PIKA.GRAVITY) +
+    rising;
+  const drop = Math.max(y + rise + PIKA.CLIFFCATCH_Y, 0);
+  return (
+    PIKA.END_WINDOW_FRAME +
+    Math.ceil(rising / PIKA.GRAVITY) +
+    Math.ceil(PIKA.TVEL_BASE / PIKA.GRAVITY) +
+    Math.ceil(drop / PIKA.TVEL_BASE) +
+    1
+  );
+}
+
+/** Upper bound on |dx| through the end window, end animation and a steered helpless fall. */
+function pikaTailDriftBound(y: number, vx: number, vy: number): number {
+  return (
+    pikaFrictionDriftBound(vx) +
+    PIKA_HELPLESS_SPEED_MAX * pikaFramesAboveOutcomeFloor(y, vy)
+  );
 }
 
 /**
@@ -1747,13 +1779,12 @@ function pikaSimulateEndAndBeyond(
   let x = x0;
   let y = y0;
 
-  // Exact prune (see PIKA_PRUNE_MARGIN's block): with the second zip already spent, everything
-  // left is deterministic -- the end window then the helpless tail, both only decaying vx by
-  // AIR_FRICTION -- so if that can't carry the body back within outcome range, the result is
-  // already known to be {false, false}.
+  // Exact prune (see PIKA_PRUNE_MARGIN's block): with the second zip already spent, only the
+  // end window, end animation and helpless fall are left, so if even full steering can't carry
+  // the body back within outcome range, the result is already known to be {false, false}.
   if (
     usedSecondZip &&
-    !pikaOutcomeStillReachable(x, pikaFrictionDriftBound(vx))
+    !pikaOutcomeStillReachable(x, pikaTailDriftBound(y, vx, vy))
   ) {
     return { reachedLedge: false, reachedStage: false };
   }
@@ -1866,9 +1897,9 @@ function pikaSimulateEndAndBeyond(
 
   if (reachedLedge && reachedStage) return { reachedLedge, reachedStage };
 
-  // Also try NOT re-aiming at all (letting the window close, or already used it): full gravity +
-  // halved drift, then helpless fall. Tried unconditionally alongside whatever the re-aim search
-  // found, per this function's own doc comment above.
+  // Also try NOT re-aiming at all (letting the window close, or already used it): the rest of
+  // the end animation, then helpless fall. Tried unconditionally alongside whatever the re-aim
+  // search found, per this function's own doc comment above.
   //
   // NOT converted to evaluatePhase, unlike DK -- see this function's section header. The Python
   // port did convert this tail and reported a real speedup there, but measured directly here (real
@@ -1885,17 +1916,19 @@ function pikaSimulateEndAndBeyond(
   // majority non-pathological case that got worse. Kept frame-stepped until/unless evaluatePhase
   // itself gets cheap enough (e.g. non-closure-based) to win here too.
   //
-  // Both exits below are exact prunes (see PIKA_PRUNE_MARGIN's block): every way out of this loop
-  // other than an outcome returns the current flags unchanged, so once no future frame can
-  // produce an outcome, returning now gives the identical result.
-  if (!pikaOutcomeStillReachable(x, pikaFrictionDriftBound(vx))) {
+  // The exits below are exact prunes (see PIKA_PRUNE_MARGIN's block): every way out of these
+  // loops other than an outcome leaves the flags unchanged, so once no future frame can produce
+  // an outcome, returning now gives the identical result.
+  if (!pikaOutcomeStillReachable(x, pikaTailDriftBound(y, vx, vy))) {
     return { reachedLedge, reachedStage };
   }
-  for (let frame = 0; frame < PIKA.MAX_HELPLESS_FRAMES; frame++) {
+  for (
+    let frame = PIKA.END_WINDOW_FRAME;
+    frame < PIKA.END_ANIM_FRAMES;
+    frame++
+  ) {
     const prevX = x;
     const prevY = y;
-    // Falling (applyGravity keeps a non-positive vy non-positive) and already below the lowest
-    // height any outcome check can fire from.
     if (vy <= 0 && prevY < -PIKA.CLIFFCATCH_Y)
       return { reachedLedge, reachedStage };
     vy = applyGravity(vy, PIKA.GRAVITY, PIKA.TVEL_BASE);
@@ -1943,7 +1976,82 @@ function pikaSimulateEndAndBeyond(
     }
     if (y < DEATH_Y) return { reachedLedge, reachedStage };
   }
+
+  vx = clampMagnitude(vx, PIKA_HELPLESS_SPEED_MAX);
+  for (const stickX of HELPLESS_STICKS) {
+    if (reachedLedge && reachedStage) break;
+    const outcome = pikaSimulateHelpless(x, y, vx, vy, stickX);
+    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
+    if (outcome === "stage" || outcome === "both") reachedStage = true;
+  }
   return { reachedLedge, reachedStage };
+}
+
+function pikaSimulateHelpless(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  stickX: number,
+): Outcome {
+  let x = x0;
+  let y = y0;
+  let vx = vx0;
+  let vy = vy0;
+  for (let frame = 0; frame < PIKA.MAX_HELPLESS_FRAMES; frame++) {
+    const prevX = x;
+    const prevY = y;
+    // Falling (applyGravity keeps a non-positive vy non-positive) and already below the lowest
+    // height any outcome check can fire from.
+    if (vy <= 0 && prevY < -PIKA.CLIFFCATCH_Y) return null;
+    vy = applyGravity(vy, PIKA.GRAVITY, PIKA.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      stickX,
+      PIKA.AIR_ACCEL,
+      PIKA_HELPLESS_SPEED_MAX,
+      PIKA.AIR_FRICTION,
+    );
+    x += vx;
+    y += vy;
+    if (prevY < 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_PIKACHU,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    const outcome = outcomeThisFrame(
+      prevX,
+      prevY,
+      x,
+      y,
+      PIKA.CLIFFCATCH_X,
+      PIKA.CLIFFCATCH_Y,
+    );
+    if (outcome) return outcome;
+    if (prevY >= 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_PIKACHU,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (y < DEATH_Y) return null;
+  }
+  return null;
 }
 
 // Canonical double-Quick-Attack probe: diagonal zip1, horizontal re-aim zip2, release to neutral
@@ -2961,6 +3069,7 @@ const FOX = {
   DECELERATE_DELAY: 2,
   DECELERATE_VEL: 3.03571438789,
   AIR_FRICTION: 0.3,
+  FALLSPECIAL_DRIFT: 1.0,
   // Jump formula constants (209_FoxMain.c), for jumpsRemaining === 1.
   JUMP_HEIGHT_MUL: 1.0,
   JUMP_HEIGHT_BASE: 23.0,
@@ -3035,7 +3144,15 @@ function foxSimulateHold(
   return { outcome: null, x, y, vx };
 }
 
-function foxSimulateDash(x0: number, y0: number, angle: number): Outcome {
+function foxSimulateDash(
+  x0: number,
+  y0: number,
+  angle: number,
+): { reachedLedge: boolean; reachedStage: boolean } {
+  const flags = (outcome: Outcome) => ({
+    reachedLedge: outcome === "ledge" || outcome === "both",
+    reachedStage: outcome === "stage" || outcome === "both",
+  });
   let dashAngle = angle;
   let vx = Math.cos(dashAngle) * FOX.FIREFOX_VEL;
   let vy = Math.sin(dashAngle) * FOX.FIREFOX_VEL;
@@ -3077,7 +3194,7 @@ function foxSimulateDash(x0: number, y0: number, angle: number): Outcome {
       FOX.CLIFFCATCH_X,
       FOX.CLIFFCATCH_Y,
     );
-    if (outcome) return outcome;
+    if (outcome) return flags(outcome);
     if (prevY >= 0) {
       const coll = resolveDreamLandUndersideCollision(
         prevX,
@@ -3109,14 +3226,46 @@ function foxSimulateDash(x0: number, y0: number, angle: number): Outcome {
         }
       }
     }
-    if (y < DEATH_Y) return null;
+    if (y < DEATH_Y) return flags(null);
   }
+  // The end animation drifts like the helpless fall, and the dash leaves less speed than
+  // either cap, so one steered fall covers both.
+  vx = clampMagnitude(vx, FOX.AIR_SPEED_MAX_X * FOX.FALLSPECIAL_DRIFT);
+  const reached = flags(null);
+  for (const stickX of HELPLESS_STICKS) {
+    if (reached.reachedLedge && reached.reachedStage) break;
+    const found = flags(foxSimulateHelpless(x, y, vx, vy, stickX));
+    reached.reachedLedge ||= found.reachedLedge;
+    reached.reachedStage ||= found.reachedStage;
+  }
+  return reached;
+}
+
+function foxSimulateHelpless(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  stickX: number,
+): Outcome {
+  let x = x0;
+  let y = y0;
+  let vx = vx0;
+  let vy = vy0;
+  const cap = FOX.AIR_SPEED_MAX_X * FOX.FALLSPECIAL_DRIFT;
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
     const prevX = x;
     const prevY = y;
-    vy -= FOX.GRAVITY;
-    if (vy < -FOX.TVEL_BASE) vy = -FOX.TVEL_BASE;
-    vx = applyFriction(vx, FOX.AIR_FRICTION);
+    // Falling and below the lowest height any outcome check can fire from.
+    if (vy <= 0 && prevY < -FOX.CLIFFCATCH_Y) return null;
+    vy = applyGravity(vy, FOX.GRAVITY, FOX.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      stickX,
+      FOX.AIR_ACCEL,
+      cap,
+      FOX.AIR_FRICTION,
+    );
     x += vx;
     y += vy;
     if (prevY < 0) {
@@ -3183,9 +3332,9 @@ function foxTryActivation(
   for (let i = 0; i < FOX.ANGLE_STEPS; i++) {
     if (reachedLedge && reachedStage) break;
     const angle = (2 * Math.PI * i) / FOX.ANGLE_STEPS;
-    const outcome = foxSimulateDash(held.x, held.y, angle);
-    if (outcome === "ledge" || outcome === "both") reachedLedge = true;
-    if (outcome === "stage" || outcome === "both") reachedStage = true;
+    const dash = foxSimulateDash(held.x, held.y, angle);
+    reachedLedge ||= dash.reachedLedge;
+    reachedStage ||= dash.reachedStage;
   }
   return { reachedLedge, reachedStage };
 }
