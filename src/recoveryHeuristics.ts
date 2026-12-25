@@ -6728,16 +6728,16 @@ const NESS_PKT1_DENSE_TEMPLATES: readonly (readonly [
 // Reused scratch buffers for Ness's deterministic Start + Hold trajectory
 // covering the full `WPPKTHUNDER_LIFETIME = 160` frames.
 const nessHoldX = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 const nessHoldY = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 const nessHoldVx = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 const nessHoldVy = new Float64Array(
-  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + 2,
+  NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US + 2,
 );
 
 function nessStepAirVx(vx: number, stickX: number): number {
@@ -7233,7 +7233,8 @@ function nessSimulatePkt2(
 }
 
 /**
- * Fills `nessHoldX/Y/Vx/Vy` for `Start` (23f) + `Hold` (up to `WPPKTHUNDER_LIFETIME = 160`f),
+ * Fills `nessHoldX/Y/Vx/Vy` for `Start` (23f) + `Hold` (up to `WPPKTHUNDER_LIFETIME = 160`f
+ * plus the end delay),
  * records any direct Start/Hold stage/ledge contact, and returns the last alive step `maxK`.
  */
 function nessPopulateHoldTrajectory(
@@ -7244,7 +7245,9 @@ function nessPopulateHoldTrajectory(
   record: (outcome: Outcome, ledgeLegal: boolean) => void,
   isDone: () => boolean,
 ): number {
-  const maxSteps = NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME;
+  // Hold outlasts the thunder by the end delay.
+  const maxSteps =
+    NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME + NESS.PKT_END_DELAY_US;
   let x = x0;
   let y = y0;
   let vx = vx0 / 2.0;
@@ -7394,8 +7397,20 @@ function nessSimulatePkt1Constructive(
   );
   if (isDone()) return;
 
+  // Let the thunder expire: the latest, and so longest-drifting, missed exit.
+  nessSimulateMissedPkt1(
+    maxK,
+    NESS.PKT1_LIFETIME,
+    endDelay,
+    targetLr,
+    facingDirection,
+    record,
+  );
+  if (isDone()) return;
+
   const minHitK = NESS.PKT_START_FRAMES + NESS.PKT_JIBAKU_DELAY;
   if (maxK < minHitK) return;
+  const lastHitK = Math.min(maxK, NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME);
 
   const hitYMin = nessHoldY[minHitK]!;
   if (hitYMin + NESS.PKT2_MAX_TRAVEL + NESS_PKT2_MAX_POST_RISE < targetY)
@@ -7416,8 +7431,8 @@ function nessSimulatePkt1Constructive(
     );
     return;
   }
-  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[maxK]!);
-  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[maxK]!);
+  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
+  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
   if (nxLo > openAirMarginX || nxHi < -openAirMarginX) {
     const maxReachAll = nessMaxPkt2OpenAirHorizReach(hitYMin, targetY);
     if (nxLo > openAirMarginX && nxLo - maxReachAll > safeTargetX) return;
@@ -7427,7 +7442,7 @@ function nessSimulatePkt1Constructive(
   // If PKT1 crashes on frame 0 (e.g., spawned inside stage), Ness still gets
   // missed-PKT1 `END_DELAY -> End -> FallSpecial`.
   let sawMissedPkt1 = false;
-  const maxH = maxK - NESS.PKT_START_FRAMES;
+  const maxH = lastHitK - NESS.PKT_START_FRAMES;
   const triedFastBuckets =
     mode === NessSearchMode.Fast ? new Set<number>() : null;
 
@@ -8181,22 +8196,18 @@ function nessSimulatePkt1UpperBound(
   );
   if (isDone()) return;
 
-  // Missed-PKT1 earliest possible exit (`hitH = 0` gives earliest FallSpecial)
-  // in both FallSpecial drift directions.
-  nessSimulateMissedPkt1(maxK, 0, endDelay, targetLr, facingDirection, record);
-  if (isDone()) return;
-  nessSimulateMissedPkt1(
-    maxK,
-    0,
-    endDelay,
-    targetLr === 1 ? -1 : 1,
-    facingDirection,
-    record,
-  );
-  if (isDone()) return;
+  // Missed-PKT1 exits, earliest (`hitH = 0`) and thunder expiry, in both FallSpecial drift
+  // directions.
+  for (const hitH of [0, NESS.PKT1_LIFETIME]) {
+    for (const lr of [targetLr, targetLr === 1 ? -1 : 1] as const) {
+      nessSimulateMissedPkt1(maxK, hitH, endDelay, lr, facingDirection, record);
+      if (isDone()) return;
+    }
+  }
 
   const minHitK = NESS.PKT_START_FRAMES + NESS.PKT_JIBAKU_DELAY;
   if (maxK < minHitK) return;
+  const lastHitK = Math.min(maxK, NESS.PKT_START_FRAMES + NESS.PKT1_LIFETIME);
 
   const hitYMin = nessHoldY[minHitK]!;
   const afterStageOnly = isLedgeReached();
@@ -8217,8 +8228,8 @@ function nessSimulatePkt1UpperBound(
   if (nessPkt1GuaranteedHitsFlatCeiling(spawnX, spawnY)) return;
 
   // Exact O(1) Hold-range open-air horizontal prune (nessHoldX is monotone in k).
-  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[maxK]!);
-  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[maxK]!);
+  const nxLo = Math.min(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
+  const nxHi = Math.max(nessHoldX[minHitK]!, nessHoldX[lastHitK]!);
   if (nxLo > openAirMarginX || nxHi < -openAirMarginX) {
     const maxReachAll = nessMaxPkt2OpenAirHorizReach(hitYMin, afterTargetY);
     if (nxLo > openAirMarginX && nxLo - maxReachAll > safeAfterTargetX) {
@@ -8230,7 +8241,7 @@ function nessSimulatePkt1UpperBound(
   }
 
   const fallSpecialCap = NESS.AIR_SPEED_MAX_X * NESS.PKT2_FALLSPECIAL_DRIFT;
-  const maxH = maxK - NESS.PKT_START_FRAMES;
+  const maxH = lastHitK - NESS.PKT_START_FRAMES;
   for (let h = NESS.PKT_JIBAKU_DELAY; h <= maxH; h++) {
     if (isDone()) return;
     const k = NESS.PKT_START_FRAMES + h;
