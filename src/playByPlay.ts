@@ -144,7 +144,7 @@ export type PlayEventKind = (typeof PlayEventKind)[keyof typeof PlayEventKind];
 export const EdgeGuardOutcome = {
   RecoverySuccess: "recovery-success",
   RecoveryFailure: "recovery-failure",
-  /** The match ended with neither losing a stock. */
+  /** The match ended before the recovering player's fate was known. */
   Unresolved: "unresolved",
 } as const;
 export type EdgeGuardOutcome =

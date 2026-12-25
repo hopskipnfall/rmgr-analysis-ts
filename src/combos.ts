@@ -136,6 +136,7 @@ function findHopelessKillSituation(
     aroundFrameIndex,
     (s) =>
       s.category === SituationCategory.Hopeless &&
+      !s.unresolved &&
       s.resolutionKind === EdgeGuardEventKind.RecoveryFailure,
   );
 }

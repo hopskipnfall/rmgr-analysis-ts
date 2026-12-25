@@ -138,8 +138,8 @@ export interface EdgeGuardEvent {
   /** Which port is "edge-guarding" in this situation. */
   readonly edgeGuardingPort: PortIndex;
   /**
-   * On the event that closes a situation: the match ended in the middle of it with neither
-   * player losing a stock, so `kind` is only a placeholder. Stats leave the situation out.
+   * On the event that closes a situation: the match ended before the recovering player's fate
+   * was known, so `kind` is only a placeholder. Stats leave the situation out.
    */
   readonly unresolved?: true;
 }
@@ -184,8 +184,6 @@ interface SituationState {
   hasTouchedGround: boolean;
   /** Stocks the recovering port had when the situation opened (to detect death). */
   recoveringStocksAtEntry: number;
-  /** Stocks the edge-guarding port had when the situation opened. */
-  edgeGuardingStocksAtEntry: number;
 }
 
 /**
@@ -289,9 +287,10 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
     // -----------------------------------------------------------------------
 
     if (situation !== null) {
+      // Only the recovering player's fate closes a situation: they can still die after the
+      // edge-guarder has.
       const { recoveringPort, edgeGuardingPort } = situation;
       const recoveringPost = recoveringPort === portA ? postA : postB;
-      const edgeGuardingPost = edgeGuardingPort === portA ? postA : postB;
       const recoveringInHitstun =
         recoveringPort === portA ? aInHitstun : bInHitstun;
       // A grab/throw isn't hitstun, so isCaptureState must be treated the same
@@ -331,36 +330,6 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
           frame: frameNumber,
           frameIndex: i,
           kind: EdgeGuardEventKind.RecoveryFailure,
-          recoveringPort,
-          edgeGuardingPort,
-        });
-        situation = null;
-        continue;
-      }
-
-      // Resolution: edge-guarder has entered a Dead*/respawn action state →
-      // recovering player survived. Same death-animation-lag reasoning as
-      // the recovering-player check above, applied symmetrically.
-      if (isDeadOrRespawningState(edgeGuardingPost.actionStateId)) {
-        events.push({
-          frame: frameNumber,
-          frameIndex: i,
-          kind: EdgeGuardEventKind.RecoverySuccess,
-          recoveringPort,
-          edgeGuardingPort,
-        });
-        situation = null;
-        continue;
-      }
-
-      // Resolution: edge-guarder lost a stock while offstage → recovering player survived.
-      if (
-        edgeGuardingPost.stocksRemaining < situation.edgeGuardingStocksAtEntry
-      ) {
-        events.push({
-          frame: frameNumber,
-          frameIndex: i,
-          kind: EdgeGuardEventKind.RecoverySuccess,
           recoveringPort,
           edgeGuardingPort,
         });
@@ -494,7 +463,6 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
     const edgeGuardingPort: PortIndex =
       recoveringPort === portA ? portB : portA;
     const recoveringPost = recoveringPort === portA ? postA : postB;
-    const edgeGuardingPost = edgeGuardingPort === portA ? postA : postB;
 
     situation = {
       recoveringPort,
@@ -503,7 +471,6 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
       safeFrameStreak: 0,
       hasTouchedGround: false,
       recoveringStocksAtEntry: recoveringPost.stocksRemaining,
-      edgeGuardingStocksAtEntry: edgeGuardingPost.stocksRemaining,
     };
 
     events.push({
@@ -515,16 +482,10 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
     });
   }
 
-  // If a situation is still open when the replay ends, the match ended
-  // mid-situation - a stock match ends the instant the last stock is lost,
-  // so the recording can stop before the loser's action state ever flips to
-  // a Dead* state or their stocksRemaining decrements. Don't assume it was
-  // the recovering player who lost (the old behavior): consult
-  // matchResult.placements (-1 = eliminated) for who actually lost the
-  // match, since either side's last stock could be the one that ended it -
-  // confirmed against a real replay (260923150538-nue-Jon-6.rmgr) where the
-  // edge-guarder died at the final frame and the recovering player won, but
-  // the old code always resolved these as "recovery-failure" regardless.
+  // A stock match ends the instant the last stock is lost, so the recording can stop before the
+  // loser's action state or stock count shows it: only the match result tells who it was. If the
+  // edge-guarder lost, a recovering player who has landed made it back; one still in the air
+  // could yet have died.
   if (situation !== null) {
     const lastFrame = replay.frames[replay.frames.length - 1];
     if (lastFrame !== undefined) {
@@ -532,23 +493,19 @@ function findEdgeGuardEvents(replay: Replay): EdgeGuardEvent[] {
         replay,
         situation.recoveringPort,
       );
-      const edgeGuardingEliminated = lostLastStock(
-        replay,
-        situation.edgeGuardingPort,
-      );
-      // Default to "recovery-failure" (matches pre-existing behavior) unless
-      // matchResult clearly shows it was the edge-guarder who lost instead.
-      const kind: EdgeGuardEventKind =
-        edgeGuardingEliminated && !recoveringEliminated
-          ? EdgeGuardEventKind.RecoverySuccess
-          : EdgeGuardEventKind.RecoveryFailure;
+      const recovered =
+        !recoveringEliminated &&
+        lostLastStock(replay, situation.edgeGuardingPort) &&
+        situation.hasTouchedGround;
       events.push({
         frame: lastFrame.frame,
         frameIndex: replay.frames.length - 1,
-        kind,
+        kind: recovered
+          ? EdgeGuardEventKind.RecoverySuccess
+          : EdgeGuardEventKind.RecoveryFailure,
         recoveringPort: situation.recoveringPort,
         edgeGuardingPort: situation.edgeGuardingPort,
-        ...(!recoveringEliminated && !edgeGuardingEliminated
+        ...(!recoveringEliminated && !recovered
           ? { unresolved: true as const }
           : {}),
       });

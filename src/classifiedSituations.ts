@@ -43,7 +43,7 @@ export interface ClassifiedSituation {
   readonly enteredFrameIndex: number;
   readonly resolutionFrameIndex: number;
   readonly resolutionKind: "recovery-success" | "recovery-failure";
-  /** The match ended in the middle of it with neither player losing a stock. */
+  /** The match ended before the recovering player's fate was known. */
   readonly unresolved?: true;
 
   /** The verdict at the situation's opening trigger (hitstun-exit). null if unclassified. */
@@ -257,8 +257,8 @@ function portTookDamageInWindow(
  * 5572) where the edge-guarder grabbed and threw the recovering player
  * twice for 21% total scored "no damage" because none of it came from a
  * DI-eligible hit. damagePercent only increases within a stock (resets to 0
- * on death/respawn, and this window never crosses a death - see
- * computeEdgeGuardEvents), and in a 2-player match the only frame-to-frame
+ * on death/respawn, and this window never crosses the recovering player's death
+ * - see computeEdgeGuardEvents), and in a 2-player match the only frame-to-frame
  * source of damage to the recovering player IS the edge-guarder (Dream Land
  * has no hazards/fall damage), so a plain start-vs-end delta covers hits
  * AND throws without needing to enumerate either.

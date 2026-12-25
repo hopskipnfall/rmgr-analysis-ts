@@ -732,7 +732,7 @@ describe("computeKillCombos: recovery-classifier-confirmed hopeless kills", () =
     expect(combos[0]).toMatchObject({ hitCount: 3, killed: false });
   });
 
-  it("credits the kill even when the replay ends mid-fall with no literal death recorded -- edgeGuard.ts treats an unresolved situation at end-of-replay as a recovery-failure, and the classifier already knows the position was hopeless", () => {
+  it("credits the kill even when the replay ends mid-fall with no literal death recorded -- the match result says the victim lost their last stock, and the classifier already knows the position was hopeless", () => {
     const frames: Frame[] = [
       makeRichFrame(
         0,
@@ -780,9 +780,63 @@ describe("computeKillCombos: recovery-classifier-confirmed hopeless kills", () =
       ),
     ];
 
-    const combos = computeKillCombos(makeRichMockReplay(frames));
+    const combos = computeKillCombos({
+      ...makeRichMockReplay(frames),
+      matchResult: { placements: [0, -1, -1, -1] },
+    });
     expect(combos.length).toBe(1);
     expect(combos[0]).toMatchObject({ victimPort: 1, hitCount: 3 });
+  });
+
+  it("does NOT credit a kill when the match is cut off mid-fall with the victim not eliminated", () => {
+    const frames: Frame[] = [
+      makeRichFrame(
+        0,
+        {
+          characterId: CHAR_KIRBY,
+          state: ACTION_STATE_STAND,
+          x: 0,
+          y: 0,
+          grounded: true,
+        },
+        {
+          characterId: CHAR_FOX,
+          state: ACTION_STATE_HITSTUN,
+          x: DEAD_FIXTURE.x,
+          y: DEAD_FIXTURE.y,
+          vx: DEAD_FIXTURE.vx,
+          vy: DEAD_FIXTURE.vy,
+          hitstun: 5,
+          dmg: 50,
+          comboHit: 3,
+        },
+      ),
+      // f1: hitstun ends -- the replay simply stops here, still outside the zone, no landing/
+      // ledge/death ever recorded. This is exactly the real-world case of a match-ending combo
+      // where the recording cuts before the death animation plays out.
+      makeRichFrame(
+        1,
+        {
+          characterId: CHAR_KIRBY,
+          state: ACTION_STATE_STAND,
+          x: 0,
+          y: 0,
+          grounded: true,
+        },
+        {
+          characterId: CHAR_FOX,
+          state: ACTION_STATE_FALL,
+          x: DEAD_FIXTURE.x,
+          y: DEAD_FIXTURE.y,
+          vx: DEAD_FIXTURE.vx,
+          vy: DEAD_FIXTURE.vy,
+          hitstun: 0,
+          dmg: 50,
+        },
+      ),
+    ];
+
+    expect(computeKillCombos(makeRichMockReplay(frames))).toEqual([]);
   });
 
   it("does NOT credit a kill for an unsupported character in the same truncated-replay scenario -- falls through to the existing pending-lethal tracking unchanged, which correctly stays unresolved", () => {

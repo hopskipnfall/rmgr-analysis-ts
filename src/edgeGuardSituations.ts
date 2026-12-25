@@ -71,7 +71,8 @@ export function jumpsAtRecoveryStart(
 
 /**
  * The finished situations where `edgeGuardingPort` guards `recoveringPort`, leaving out
- * those where the recovering player was already dead at entry. Positions are as recorded.
+ * unresolved ones and those where the recovering player was already dead at entry.
+ * Positions are as recorded.
  */
 export function findEdgeGuardSituations(
   replay: Replay,
@@ -123,6 +124,10 @@ export function findEdgeGuardSituations(
         event.recoveringPort === openSituation.recoveringPort &&
         event.edgeGuardingPort === openSituation.edgeGuardingPort
       ) {
+        if (event.unresolved) {
+          openSituation = null;
+          continue;
+        }
         const startFrame = replay.frames[openSituation.startFrameIndex];
         const recoveringState = startFrame?.ports[recoveringPort]?.state;
         if (recoveringState) {
