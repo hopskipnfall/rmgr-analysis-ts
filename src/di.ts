@@ -529,12 +529,13 @@ export function calculateHitDI(
 }
 
 /**
- * Scans the entire replay and extracts all hit events with DI analysis.
+ * Scans the entire replay and extracts all hit events with DI analysis. Returns nothing unless
+ * the match is 1v1: the frames do not say who attacked.
  */
 export function extractAllHitsWithDI(replay: Replay): HitDIResult[] {
   const results: HitDIResult[] = [];
   const seated = getSeatedPorts(replay);
-  if (seated.length < 2) return results;
+  if (seated.length !== 2) return results;
 
   const nextEligibleFrame = new Map<PortIndex, number>();
 
@@ -548,9 +549,7 @@ export function extractAllHitsWithDI(replay: Replay): HitDIResult[] {
       const pPrev = prev.ports[victimPort]?.state;
       const pCurr = curr.ports[victimPort]?.state;
       if (pPrev && pCurr && pCurr.damagePercent > pPrev.damagePercent) {
-        // Find other seated port as attacker
-        const attackerPort =
-          (seated.find((p) => p !== victimPort) as PortIndex) ?? null;
+        const attackerPort = seated.find((p) => p !== victimPort) as PortIndex;
         const hitDI = calculateHitDI(replay, f, victimPort, attackerPort);
         if (hitDI) {
           results.push(hitDI);
