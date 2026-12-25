@@ -1906,4 +1906,8 @@ describe("up special length and phases", () => {
       "reaches-stage",
     );
   });
+
+  it("Captain Falcon: cannot catch the ledge for 15 descending frames of the dive", () => {
+    expect(classify(0x07, -3637, -1766, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
+  });
 });

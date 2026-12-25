@@ -4006,6 +4006,12 @@ const FALCON_JP: typeof FALCON = {
  * `-60.5493` hands off to `FallSpecial`. Verified to <= 0.0005 units against real
  * US and JP Falcon replays.
  */
+/**
+ * Descending frames of the dive that can neither catch the ledge nor land
+ * (`ftCaptainSpecialHiProcMap`, `FTCAPTAIN_FALCONDIVE_UNK_TIMER`).
+ */
+const FALCON_DIVE_NO_CATCH_FRAMES = 15;
+
 const FALCON_DIVE_DY: readonly number[] = [
   0.1622, 0.1518, 0.1313, 0.1008, 0.0603, 0.0097, -0.0509, -0.1215, -0.2022,
   -0.2929, -0.3937, -0.5045, -0.6253, 104.5716, 98.7019, 92.991, 87.4389,
@@ -4041,6 +4047,8 @@ function falconSimulateDiveAndBeyond(
   const diveCap = attrs.AIR_SPEED_MAX_X * attrs.FALCONDIVE_AIR_SPEED_MAX_MUL;
   const diveAccel = attrs.AIR_ACCEL * attrs.FALCONDIVE_AIR_ACCEL_MUL;
 
+  let blockedFrames = FALCON_DIVE_NO_CATCH_FRAMES;
+
   for (let t = 0; t < FALCON_DIVE_DY.length; t++) {
     const prevX = x;
     const prevY = y;
@@ -4075,15 +4083,22 @@ function falconSimulateDiveAndBeyond(
         y = coll.y;
       }
     }
-    const outcome = outcomeThisFrame(
-      prevX,
-      prevY,
-      x,
-      y,
-      attrs.CLIFFCATCH_X,
-      attrs.CLIFFCATCH_Y,
-    );
-    if (outcome) return outcome;
+    if (FALCON_DIVE_DY[t]! < 0 && blockedFrames > 0) {
+      blockedFrames--;
+      // The floor still holds him up.
+      const crossX = descendingCrossingX(prevX, prevY, x, y);
+      if (crossX !== null && crossX >= LEDGE_L_X && crossX <= LEDGE_R_X) y = 0;
+    } else {
+      const outcome = outcomeThisFrame(
+        prevX,
+        prevY,
+        x,
+        y,
+        attrs.CLIFFCATCH_X,
+        attrs.CLIFFCATCH_Y,
+      );
+      if (outcome) return outcome;
+    }
     if (prevY >= 0) {
       const coll = resolveDreamLandUndersideCollision(
         prevX,
