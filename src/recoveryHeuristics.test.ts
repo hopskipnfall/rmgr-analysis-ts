@@ -1900,4 +1900,10 @@ describe("up special length and phases", () => {
       "reaches-stage",
     );
   });
+
+  it("Fox: passes the ledge while charging and can dash on to the stage", () => {
+    expect(classify(0x01, -2547, -319, 0, 0, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
 });

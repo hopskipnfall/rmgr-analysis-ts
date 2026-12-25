@@ -3309,6 +3309,19 @@ const FOX = {
 // redirects velocity along the surface tangent while preserving speed.
 const FOX_SLIDE_ANGLE_COS = Math.cos((110.0 * Math.PI) / 180);
 
+/**
+ * Fire Fox's start, charge and dash can land but not catch the ledge
+ * (`ftFoxSpecialAirHiHoldProcMap`, `ftFoxSpecialAirHiProcMap`).
+ */
+function foxLandsOnly(
+  prevX: number,
+  prevY: number,
+  x: number,
+  y: number,
+): Outcome {
+  return checkLandsOnMainFloor(prevX, prevY, x, y) ? "both" : null;
+}
+
 function foxSimulateHold(
   x0: number,
   y0: number,
@@ -3341,14 +3354,7 @@ function foxSimulateHold(
         y = coll.y;
       }
     }
-    const outcome = outcomeThisFrame(
-      prevX,
-      prevY,
-      x,
-      y,
-      FOX.CLIFFCATCH_X,
-      FOX.CLIFFCATCH_Y,
-    );
+    const outcome = foxLandsOnly(prevX, prevY, x, y);
     if (outcome) return { outcome, x, y, vx };
     if (prevY >= 0) {
       const coll = resolveDreamLandUndersideCollision(
@@ -3410,14 +3416,7 @@ function foxSimulateDash(
         collNy = coll.ny;
       }
     }
-    const outcome = outcomeThisFrame(
-      prevX,
-      prevY,
-      x,
-      y,
-      FOX.CLIFFCATCH_X,
-      FOX.CLIFFCATCH_Y,
-    );
+    const outcome = foxLandsOnly(prevX, prevY, x, y);
     if (outcome) return flags(outcome);
     if (prevY >= 0) {
       const coll = resolveDreamLandUndersideCollision(
@@ -3539,15 +3538,8 @@ function foxTryActivation(
   vx0: number,
 ): { reachedLedge: boolean; reachedStage: boolean } {
   const held = foxSimulateHold(x0, y0, vx0);
-  if (
-    held.outcome === "ledge" ||
-    held.outcome === "stage" ||
-    held.outcome === "both"
-  ) {
-    return {
-      reachedLedge: held.outcome === "ledge" || held.outcome === "both",
-      reachedStage: held.outcome === "stage" || held.outcome === "both",
-    };
+  if (held.outcome === "both") {
+    return { reachedLedge: true, reachedStage: true };
   }
   if (held.outcome === "died")
     return { reachedLedge: false, reachedStage: false };
