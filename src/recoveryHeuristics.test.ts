@@ -1825,3 +1825,12 @@ describe("Pikachu: second Quick Attack zip", () => {
     expect(classify(0x09, -11800, 6886, 0, 0, 0, 0x1a, 1)).not.toBe("dead");
   });
 });
+
+describe("Donkey Kong: helpless air drift", () => {
+  it("drifts like a plain fall, not like Spinning Kong", () => {
+    expect(classify(0x02, -7080, 1276, 0, 0, 0, 0x1a, 1)).toBe("dead");
+    expect(classify(0x02, -7782, 3811, 0, 0, 0, 0x1a, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+  });
+});

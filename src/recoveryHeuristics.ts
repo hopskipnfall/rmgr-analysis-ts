@@ -2548,6 +2548,7 @@ const DK = {
   TVEL_BASE: 56.0,
   AIR_ACCEL: 0.025, // general (pre-press) air control, NOT the move-specific value below
   AIR_SPEED_MAX_X: 30.0,
+  AIR_FRICTION: 0.3,
   CLIFFCATCH_X: 500.0,
   CLIFFCATCH_Y: 600.0,
   SPINNINGKONG_AIR_VEL_Y: 20.3,
@@ -2762,19 +2763,75 @@ function dkSimulateSpinningKong(
   }
 
   const [x, y, vx, vy] = phase.endState!;
-  const final = dkEvaluatePhase(
-    x,
-    y,
-    vx,
-    vy,
-    DK.GRAVITY,
-    DK.TVEL_BASE,
-    targetLr,
-    DK.SPINNINGKONG_AIR_ACCEL,
-    DK.SPINNINGKONG_AIR_VEL_MAX * DK.SPINNINGKONG_FALLSPECIAL_DRIFT,
-    MAX_HELPLESS_FRAMES,
-  );
-  return final.outcome;
+  return dkSimulateHelpless(x, y, vx, vy, targetLr);
+}
+
+/** Frame-stepped because the stick, its clamp and then friction don't make one velocity ramp. */
+function dkSimulateHelpless(
+  x0: number,
+  y0: number,
+  vx0: number,
+  vy0: number,
+  targetLr: 1 | -1,
+): Outcome {
+  const cap = DK.AIR_SPEED_MAX_X * DK.SPINNINGKONG_FALLSPECIAL_DRIFT;
+  let x = x0;
+  let y = y0;
+  let vx = clampMagnitude(vx0, cap);
+  let vy = vy0;
+  for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
+    const prevX = x;
+    const prevY = y;
+    // Falling and below the lowest height any outcome check can fire from.
+    if (vy <= 0 && prevY < -DK.CLIFFCATCH_Y) return null;
+    vy = applyGravity(vy, DK.GRAVITY, DK.TVEL_BASE);
+    vx = clampAirVelXStickRange(
+      vx,
+      targetLr * STICK_TOWARD,
+      DK.AIR_ACCEL,
+      cap,
+      DK.AIR_FRICTION,
+    );
+    x += vx;
+    y += vy;
+    if (prevY < 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_HEAVY,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    const outcome = outcomeThisFrame(
+      prevX,
+      prevY,
+      x,
+      y,
+      DK.CLIFFCATCH_X,
+      DK.CLIFFCATCH_Y,
+    );
+    if (outcome) return outcome;
+    if (prevY >= 0) {
+      const coll = resolveDreamLandUndersideCollision(
+        prevX,
+        prevY,
+        x,
+        y,
+        HULL_HEAVY,
+      );
+      if (coll.collided) {
+        x = coll.x;
+        y = coll.y;
+      }
+    }
+    if (y < DEATH_Y) return null;
+  }
+  return null;
 }
 
 function dkRecoveryOutcomes(
@@ -2902,56 +2959,7 @@ export function dkSimulateSpinningKongFrameStepped(
     }
     if (y < DEATH_Y) return null;
   }
-  for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
-    const prevX = x;
-    const prevY = y;
-    vy = applyGravity(vy, DK.GRAVITY, DK.TVEL_BASE);
-    vx = clampAirVelX(
-      vx,
-      targetLr * STICK_TOWARD,
-      DK.SPINNINGKONG_AIR_ACCEL,
-      DK.SPINNINGKONG_AIR_VEL_MAX * DK.SPINNINGKONG_FALLSPECIAL_DRIFT,
-    );
-    x += vx;
-    y += vy;
-    if (prevY < 0) {
-      const coll = resolveDreamLandUndersideCollision(
-        prevX,
-        prevY,
-        x,
-        y,
-        HULL_HEAVY,
-      );
-      if (coll.collided) {
-        x = coll.x;
-        y = coll.y;
-      }
-    }
-    const outcome = outcomeThisFrame(
-      prevX,
-      prevY,
-      x,
-      y,
-      DK.CLIFFCATCH_X,
-      DK.CLIFFCATCH_Y,
-    );
-    if (outcome) return outcome;
-    if (prevY >= 0) {
-      const coll = resolveDreamLandUndersideCollision(
-        prevX,
-        prevY,
-        x,
-        y,
-        HULL_HEAVY,
-      );
-      if (coll.collided) {
-        x = coll.x;
-        y = coll.y;
-      }
-    }
-    if (y < DEATH_Y) return null;
-  }
-  return null;
+  return dkSimulateHelpless(x, y, vx, vy, targetLr);
 }
 
 /** TEST-ONLY frame-stepped oracle: see dkSimulateSpinningKongFrameStepped's doc comment. The
