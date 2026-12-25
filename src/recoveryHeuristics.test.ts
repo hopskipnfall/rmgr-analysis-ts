@@ -1785,16 +1785,19 @@ describe("helpless (FallSpecial) air drift", () => {
     expect(classify(0x03, -5440, 466, -5, 0, 0, FALL_STATE, 1)).toBe("dead");
   });
 
-  // Spin Attack lasts so long here that Link is only helpless with real effect from far
-  // above the stage.
-  it("Link: drifts at air_speed_max_x * 0.6 (0.75 in JP) with full air_accel", () => {
-    expect(classify(0x05, -15500, 25000, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
-    expect(classify(0x05, -13500, 25000, 0, 0, 0, FALL_STATE, 1)).toBe(
+  // Falling before the Spin Attack covers any lower start, so these begin near the top
+  // blast zone, where Link is helpless for much of the way down.
+  it("Link: the Spin Attack ends after 99 frames into a 0.6 (0.75 in JP) drift", () => {
+    expect(classify(0x05, -8550, 8000, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
+    expect(classify(0x05, -8400, 8000, 0, 0, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x05, -8000, 8000, 0, 0, 0, FALL_STATE, 1)).toBe(
       "reaches-stage",
     );
-    expect(classify(0x27, -15500, 25000, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
-    expect(classify(0x27, -14500, 25000, 0, 0, 0, FALL_STATE, 1)).toBe(
-      "reaches-stage",
+    expect(classify(0x27, -8700, 8000, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
+    expect(classify(0x27, -8450, 8000, 0, 0, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
     );
   });
 

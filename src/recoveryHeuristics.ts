@@ -1088,7 +1088,9 @@ const LINK = {
   // the script's WaitAsync(N) arguments are ABSOLUTE animation frames, not deltas, and summing
   // them gives 45. Confirmed against 120 real JP Link Spin Attacks (low gravity ends ~frame 10).
   SPINATTACK_GRAVITY_SWITCH_FRAME: 12,
-  SPINATTACK_DURATION_FRAMES: 161,
+  // SpecialAirHi frames before FallSpecial: the 100-frame animation
+  // (1250_FTLinkAnimUpSpecialAir.c) changes status before its last physics step.
+  SPINATTACK_DURATION_FRAMES: 99,
   FALLSPECIAL_DRIFT: 0.6,
   MAX_DELAY_FRAMES: 90,
   // Jump formula constants (225_LinkMain.c), for jumpsRemaining === 1.
