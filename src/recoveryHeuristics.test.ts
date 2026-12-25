@@ -1817,3 +1817,11 @@ describe("helpless (FallSpecial) air drift", () => {
     );
   });
 });
+
+describe("Pikachu: second Quick Attack zip", () => {
+  // -350 to 10 degrees is a 20 degree turn, under the 42 the game asks for.
+  it("needs a real turn of 42 degrees, however the two angles wrap", () => {
+    expect(classify(0x09, -12040, 6886, 0, 0, 0, 0x1a, 1)).toBe("dead");
+    expect(classify(0x09, -11800, 6886, 0, 0, 0, 0x1a, 1)).not.toBe("dead");
+  });
+});

@@ -1862,9 +1862,9 @@ function pikaSimulateEndAndBeyond(
     for (const { angle, magnitude } of reAimCandidates) {
       if (reachedLedge && reachedStage) break;
       const testAngle = angle === "straight_up" ? Math.PI / 2 : angle;
-      const rawDiff =
-        ((testAngle - firstZipAngle + Math.PI) % (2 * Math.PI)) - Math.PI;
-      const diff = Math.abs(rawDiff);
+      // The unsigned angle between the two sticks, as syVectorAngleDiff3D gives it.
+      const turn = Math.abs(testAngle - firstZipAngle) % (2 * Math.PI);
+      const diff = Math.min(turn, 2 * Math.PI - turn);
       if (diff <= PIKA.ANGLE_DIFF_MIN) continue;
       const zip = pikaSimulateZip(x, y, angle, magnitude, true);
       if (
