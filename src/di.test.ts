@@ -14,7 +14,7 @@ import {
   classifyDIRelative,
   calculateHitDI,
   extractAllHitsWithDI,
-  DI_STICK_DISPLACEMENT_FACTOR,
+  DI_STICK_DISPLACEMENT_FACTORS,
 } from "./di.js";
 
 describe("calculateHitlagFrames and calculateDIFrames", () => {
@@ -61,8 +61,8 @@ describe("calculateHitlagFrames and calculateDIFrames", () => {
   });
 
   it("verifies 2.1 units per stick input constant", () => {
-    expect(DI_STICK_DISPLACEMENT_FACTOR).toBe(2.1);
-    expect(80 * DI_STICK_DISPLACEMENT_FACTOR).toBe(168.0);
+    expect(DI_STICK_DISPLACEMENT_FACTORS).toEqual({ U: 2.1, J: 1.5 });
+    expect(80 * DI_STICK_DISPLACEMENT_FACTORS.U).toBe(168.0);
   });
 });
 
@@ -310,6 +310,17 @@ describe("calculateHitDI and extractAllHitsWithDI", () => {
     expect(hitDI?.relative).toBe("away");
   });
 
+  it("expects less distance from Japanese DI", () => {
+    const replay = makeMockReplay();
+    const japanese = {
+      ...replay,
+      header: { ...replay.header, goodName: "SmashRemix2.0.1" },
+      matchSettings: { ...replay.matchSettings, gameplaySettings: { di: 1 } },
+    } as unknown as Replay;
+    const hitDI = calculateHitDI(japanese, 10, 1 as PortIndex, 0 as PortIndex);
+    expect(hitDI?.theoreticalDisplacement?.dx).toBe(-120);
+  });
+
   it("extracts all hits across replay", () => {
     const replay = makeMockReplay();
     const allHits = extractAllHitsWithDI(replay);
@@ -382,6 +393,18 @@ describe("calculateHitDI and extractAllHitsWithDI", () => {
     // 5 + 5 = 10 for crouch vs 8 + 5 = 13 for non-crouch
     expect(crouchHit?.diWindowFrames).toBe(10);
     expect(jumpHit?.diWindowFrames).toBe(13);
+  });
+
+  it("uses J hitlag for a J recording", () => {
+    const replay = makeMockReplay({ knockbackStartFrame: 30 });
+    const japanese = {
+      ...replay,
+      header: { ...replay.header, goodName: GoodName.SuperSmashBros_J },
+    };
+    // 7 + 5 = 12 for J vs 13 for U
+    expect(calculateHitDI(japanese, 10, 1 as PortIndex)?.diWindowFrames).toBe(
+      12,
+    );
   });
 
   it("applies laying hitlag for prone states like DownWaitD (0x045)", () => {

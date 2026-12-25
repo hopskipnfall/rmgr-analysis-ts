@@ -47,6 +47,29 @@ export interface EdgeGuardSituation {
 }
 
 /**
+ * Jumps the recovering fighter had when the situation starting on `frameIndex` began. Absent if
+ * not recorded.
+ */
+export function jumpsAtRecoveryStart(
+  replay: Replay,
+  port: PortIndex,
+  frameIndex: number,
+): number | undefined {
+  const jumps = replay.frames[frameIndex]?.ports[port]?.state?.jumpsRemaining;
+  // A jump buffered out of hitstun is already spent on the first frame, so it still counts.
+  const prev = replay.frames[frameIndex - 1]?.ports[port]?.state;
+  if (
+    jumps !== undefined &&
+    prev &&
+    !prev.grounded &&
+    prev.jumpsRemaining !== undefined
+  ) {
+    return Math.max(jumps, prev.jumpsRemaining);
+  }
+  return jumps;
+}
+
+/**
  * The finished situations where `edgeGuardingPort` guards `recoveringPort`, leaving out
  * those where the recovering player was already dead at entry. Positions are as recorded.
  */
@@ -132,22 +155,12 @@ export function findEdgeGuardSituations(
           }
           const startX = recoveringState.positionX;
           const startY = recoveringState.positionY;
-          let jumpsAtEntry = recoveringState.jumpsRemaining ?? 0;
-          // If the player consumed a jump on or upon entering this frame (e.g. buffering an aerial jump
-          // out of hitstun where frame f-1 had jumps remaining but frame f consumed it), attribute the
-          // available jump to the recovery entry state.
-          if (openSituation.startFrameIndex > 0) {
-            const prevFrame = replay.frames[openSituation.startFrameIndex - 1];
-            const prevState = prevFrame?.ports[recoveringPort]?.state;
-            if (
-              prevState &&
-              !prevState.grounded &&
-              prevState.jumpsRemaining !== undefined &&
-              prevState.jumpsRemaining > jumpsAtEntry
-            ) {
-              jumpsAtEntry = prevState.jumpsRemaining;
-            }
-          }
+          const jumpsAtEntry =
+            jumpsAtRecoveryStart(
+              replay,
+              recoveringPort,
+              openSituation.startFrameIndex,
+            ) ?? 0;
           const stocksRemaining = recoveringState.stocksRemaining ?? 0;
           const damageAtEntry = recoveringState.damagePercent ?? 0;
           // In edge-guarding perspective:

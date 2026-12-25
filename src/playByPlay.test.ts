@@ -4,25 +4,57 @@ import {
   ActionStateId,
   GoodName,
   getSeatedPorts,
+  parseReplay,
   type PortIndex,
   type Replay,
 } from "@hopskipnfall/rmgr";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { computeAerialLandings } from "./aerialLandings.js";
+import { computeAngelInvincibilityEvents } from "./angelInvincibility.js";
+import { computeAttacks } from "./attackLog.js";
+import { computeJigglypuffFThrowEvents } from "./characterMeta.js";
 import { computeClassifiedSituations } from "./classifiedSituations.js";
-import { readReplay } from "./comboMeter.js";
+import { improveComboMeter, readReplay } from "./comboMeter.js";
 import {
   computeComboEscapeGaps,
   computeCombos,
+  computeKillCombos,
   computeRollEscapeGaps,
+  countAttacks,
 } from "./combos.js";
 import { assessDesync, DESYNC_MIN_FRAMES } from "./desyncHeuristic.js";
+import { extractAllHitsWithDI } from "./di.js";
 import { computeEdgeGuardEvents } from "./edgeGuard.js";
 import { computeRawCountersForPort } from "./gameStats.js";
 import { computeLedgeTrapEvents } from "./ledgeTrap.js";
-import { findStockLossFrames } from "./matchTimeline.js";
-import { computeNeutralHitEvents } from "./neutralHits.js";
-import { analyzeMatch, type PlayEvent } from "./playByPlay.js";
+import {
+  computeAdvantageTimeline,
+  findStockLossFrames,
+} from "./matchTimeline.js";
+import {
+  classifyNeutralOpening,
+  computeNeutralHitEvents,
+} from "./neutralHits.js";
+import {
+  AnalysisPart,
+  analyzeMatch,
+  type MatchAnalysis,
+  type PlayEvent,
+} from "./playByPlay.js";
 import { DREAM_LAND_STAGE_ID } from "./stageGeometry.js";
+
+// Spies that keep the real behaviour, to see what a call runs.
+vi.mock("./aerialLandings.js", { spy: true });
+vi.mock("./attackLog.js", { spy: true });
+vi.mock("./classifiedSituations.js", { spy: true });
+vi.mock("./comboMeter.js", { spy: true });
+vi.mock("./combos.js", { spy: true });
+vi.mock("./desyncHeuristic.js", { spy: true });
+vi.mock("./di.js", { spy: true });
+vi.mock("./gameStats.js", { spy: true });
+vi.mock("./ledgeTrap.js", { spy: true });
+vi.mock("./matchTimeline.js", { spy: true });
+vi.mock("./neutralHits.js", { spy: true });
 
 const IDLE = 0x00a;
 const CLIFF_CATCH = 0x054;
@@ -36,6 +68,8 @@ interface Fighter {
   readonly damage?: number;
   readonly combo?: number;
   readonly stocks?: number;
+  /** Records the pad, with this on the stick. */
+  readonly stickX?: number;
 }
 
 /** `count` identical frames. */
@@ -79,6 +113,10 @@ function makeReplay(
     comboHitCount: f.combo ?? 0,
     comboDamage: f.damage ?? 0,
   });
+  const input = (port: PortIndex, frame: number, f: Fighter) =>
+    f.stickX === undefined
+      ? undefined
+      : { frame, port, buttons: 0, stickX: f.stickX, stickY: 0 };
   return {
     header: { goodName: GoodName.SuperSmashBros_U },
     matchStart: {
@@ -93,8 +131,8 @@ function makeReplay(
     frames: script.map(([a, b], frame) => ({
       frame,
       ports: {
-        0: { state: state(0, frame, a) },
-        1: { state: state(1, frame, b) },
+        0: { state: state(0, frame, a), input: input(0, frame, a) },
+        1: { state: state(1, frame, b), input: input(1, frame, b) },
         // Ports with frame data are the seated ones.
         ...(seated > 2 ? { 2: { state: state(2, frame, b) } } : {}),
       },
@@ -386,7 +424,260 @@ describe("analyzeMatch support", () => {
   });
 });
 
+describe("analyzeMatch event details", () => {
+  it("says how and at what damage a stock was lost, and to what", () => {
+    const replay = makeReplay([
+      ...hold(10, {}, {}),
+      ...hold(5, attack, hit(50, 1, offstage)),
+      ...hold(10, {}, hit(50, 1, offstage)),
+      ...hold(5, {}, { action: ActionStateId.DeadD, stocks: 2, damage: 50 }),
+    ]);
+    const [attackThatKilled] = analyzeMatch(replay).attacks!;
+    expect(ofKind(replay, "stock-loss")).toMatchObject([
+      {
+        damagePercent: 50,
+        deathDirection: "bottom",
+        finisher: {
+          move: attackThatKilled!.move,
+          startFrameIndex: attackThatKilled!.startFrameIndex,
+          finish: "kill",
+        },
+      },
+    ]);
+  });
+
+  it("reads the death of the last stock where the recording shows it", () => {
+    const replay = makeReplay(
+      [
+        ...hold(10, {}, { stocks: 0 }),
+        ...hold(5, {}, { action: ActionStateId.DeadU, stocks: 0, damage: 90 }),
+      ],
+      { placements: [1, -1, 0, 0] },
+    );
+    expect(ofKind(replay, "stock-loss")).toMatchObject([
+      { startFrameIndex: 14, deathDirection: "top", damagePercent: 90 },
+    ]);
+  });
+
+  it("does not guess how the stock that ends the match was lost", () => {
+    const replay = makeReplay(hold(20, {}, { stocks: 0, damage: 80 }), {
+      placements: [1, -1, 0, 0],
+    });
+    const [loss] = ofKind(replay, "stock-loss");
+    expect(loss).toMatchObject({ damagePercent: 80 });
+    expect(loss).not.toHaveProperty("deathDirection");
+    expect(loss).not.toHaveProperty("finisher");
+  });
+
+  it("says where an edge guard found the recovering fighter", () => {
+    expect(ofKind(makeReplay(knockedOff), "edge-guard")).toMatchObject([
+      {
+        startX: 4000,
+        startY: -200,
+        jumpsRemaining: 1,
+        recoveringDamage: 50,
+      },
+    ]);
+  });
+
+  it("reports DI for players whose input is known", () => {
+    const rest = { stickX: 0 };
+    const replay = makeReplay([
+      ...hold(10, rest, rest),
+      ...hold(3, rest, hit(10, 1, rest)),
+      ...hold(5, rest, hit(10, 1, { stickX: -80 })),
+      ...hold(20, rest, { damage: 10, stickX: 0 }),
+    ]);
+    const result = analyzeMatch(replay);
+    expect(result.supported.di).toEqual({ supported: true, ports: [0, 1] });
+    expect(ofKind(replay, "hit-di")).toMatchObject([
+      {
+        startFrameIndex: 10,
+        attackerPort: 0,
+        victimPort: 1,
+        damageDealt: 10,
+        inputCount: 1,
+        activationFrameIndices: [13],
+        direction: "left",
+      },
+    ]);
+  });
+
+  it("has no DI without the input", () => {
+    const none = analyzeMatch(makeReplay(twoHits));
+    expect(none.supported.di).toEqual({ supported: false, reason: "input" });
+    expect(none.events.some((e) => e.kind === "hit-di")).toBe(false);
+  });
+});
+
+/** Two hits, a grab and throw, then a hit the original meter counts from one again. */
+const throughAGrab = [
+  ...hold(10, {}, {}),
+  ...hold(5, attack, hit(10, 1)),
+  ...hold(5, attack, hit(20, 2)),
+  ...hold(5, { action: ActionStateId.GrabWait }, { action: 0x0ac, damage: 20 }),
+  ...hold(5, {}, { action: 0x0b9, damage: 20, grounded: false }),
+  ...hold(5, attack, hit(30, 1)),
+  ...hold(60, {}, { damage: 30 }),
+];
+
+describe("analyzeMatch and the detectors with any loading of a replay", () => {
+  const characters = [0x0a, 0x00, 0, 0];
+  const load = () => makeReplay(throughAGrab, { characters });
+  const convert = () => improveComboMeter(load());
+
+  it("counts a combo through a grab", () => {
+    const [combo, ...rest] = computeCombos(load());
+    expect(rest).toEqual([]);
+    expect(combo?.hitCount).toBe(3);
+  });
+
+  it("gives the same results for a raw and a converted replay", () => {
+    expect(analyzeMatch(load())).toStrictEqual(analyzeMatch(convert()));
+  });
+
+  it.each([
+    ["computeCombos", (r: Replay) => computeCombos(r)],
+    ["computeKillCombos", (r: Replay) => computeKillCombos(r)],
+    ["computeComboEscapeGaps", (r: Replay) => computeComboEscapeGaps(r)],
+    ["computeRollEscapeGaps", (r: Replay) => computeRollEscapeGaps(r)],
+    ["countAttacks", (r: Replay) => countAttacks(r, 0, 1, 10, 39)],
+    ["computeAttacks", (r: Replay) => computeAttacks(r)],
+    ["computeNeutralHitEvents", (r: Replay) => computeNeutralHitEvents(r)],
+    [
+      "classifyNeutralOpening",
+      (r: Replay) => classifyNeutralOpening(r, 35, 1, 0),
+    ],
+    ["computeAngel…Events", (r: Replay) => computeAngelInvincibilityEvents(r)],
+    [
+      "computeJigglypuff…Events",
+      (r: Replay) => computeJigglypuffFThrowEvents(r),
+    ],
+    [
+      "computeRawCountersForPort",
+      (r: Replay) => computeRawCountersForPort(r, 0),
+    ],
+  ])("%s does too", (_, detect) => {
+    expect(detect(load())).toStrictEqual(detect(convert()));
+  });
+
+  it("converts a replay once", () => {
+    const replay = load();
+    const converted = improveComboMeter(replay);
+    expect(converted).not.toBe(replay);
+    expect(improveComboMeter(replay)).toBe(converted);
+    expect(improveComboMeter(converted)).toBe(converted);
+  });
+});
+
+const detectors = [
+  computeAerialLandings,
+  computeAttacks,
+  computeClassifiedSituations,
+  improveComboMeter,
+  computeCombos,
+  countAttacks,
+  computeComboEscapeGaps,
+  computeRollEscapeGaps,
+  assessDesync,
+  extractAllHitsWithDI,
+  computeRawCountersForPort,
+  computeLedgeTrapEvents,
+  computeAdvantageTimeline,
+  computeNeutralHitEvents,
+];
+
+const EVENT_PARTS: Record<PlayEvent["kind"], AnalysisPart> = {
+  "neutral-hit": AnalysisPart.NeutralHits,
+  combo: AnalysisPart.Combos,
+  "combo-gap": AnalysisPart.ComboGaps,
+  "edge-guard": AnalysisPart.EdgeGuards,
+  "ledge-trap": AnalysisPart.LedgeTraps,
+  "stock-loss": AnalysisPart.StockLosses,
+  "aerial-landing": AnalysisPart.AerialLandings,
+  "hit-di": AnalysisPart.HitDI,
+};
+
+/** What `analyzeMatch` should give when asked for one part, going by the full result. */
+function onlyPart(full: MatchAnalysis, part: AnalysisPart) {
+  const { analysisVersion, match, supported } = full;
+  const events = full.events
+    .filter((e) => EVENT_PARTS[e.kind] === part)
+    .map((e) => {
+      if (e.kind !== "stock-loss") return e;
+      const loss = { ...e };
+      delete (loss as { finisher?: unknown }).finisher;
+      return loss;
+    });
+  return {
+    analysisVersion,
+    parts: [part],
+    match,
+    supported,
+    events,
+    ...(part === "attacks" ? { attacks: full.attacks } : {}),
+    ...(part === "timeline" ? { timeline: full.timeline } : {}),
+    ...(part === "stats" ? { stats: full.stats } : {}),
+    ...(part === "desync" && full.desync ? { desync: full.desync } : {}),
+  };
+}
+
 const replayDir = resolve(import.meta.dirname, "../fixtures/replays");
+const vanillaPath = resolve(
+  import.meta.dirname,
+  "../fixtures/vanilla/smash64-u-George-Harold.rmgr",
+);
+const vanillaBytes = () => new Uint8Array(readFileSync(vanillaPath));
+
+describe("analyzeMatch parts", () => {
+  it("runs no detector when asked for none", () => {
+    const replay = makeReplay(throughAGrab);
+    vi.clearAllMocks();
+    const result = analyzeMatch(replay, { parts: [] });
+    for (const detector of detectors) expect(detector).not.toHaveBeenCalled();
+    expect(result.parts).toEqual([]);
+    expect(result.events).toEqual([]);
+    expect(Object.keys(result).sort()).toEqual([
+      "analysisVersion",
+      "events",
+      "match",
+      "parts",
+      "supported",
+    ]);
+    expect(result.supported).toEqual(analyzeMatch(replay).supported);
+  });
+
+  it("lists all of them by default", () => {
+    expect(analyzeMatch(makeReplay(twoHits)).parts).toEqual(
+      Object.values(AnalysisPart),
+    );
+  });
+
+  it("gives each part the same content alone as with the rest", async () => {
+    const vanilla = await readReplay(vanillaBytes());
+    const full = analyzeMatch(vanilla);
+    expect(full.events.some((e) => e.kind === "hit-di")).toBe(true);
+    for (const part of Object.values(AnalysisPart)) {
+      // A copy, so that nothing is left over from the full analysis.
+      expect(
+        analyzeMatch({ ...vanilla }, { parts: [part] }),
+        part,
+      ).toStrictEqual(onlyPart(full, part));
+    }
+  }, 60_000);
+});
+
+describe("analyzeMatch on a vanilla replay", () => {
+  it("is the same from parseReplay and readReplay", async () => {
+    const raw = analyzeMatch(await parseReplay(vanillaBytes()));
+    expect(raw).toStrictEqual(analyzeMatch(await readReplay(vanillaBytes())));
+    const combos = raw.events.flatMap((e) =>
+      e.kind === "combo" ? [e.hitCount] : [],
+    );
+    expect(combos).toHaveLength(36);
+    expect(Math.max(...combos)).toBe(7);
+  }, 60_000);
+});
 
 describe("analyzeMatch on the bundled replays", () => {
   it("agrees with the functions it is built from and survives JSON", async () => {
@@ -398,6 +689,19 @@ describe("analyzeMatch on the bundled replays", () => {
       );
       const result = analyzeMatch(replay);
       expect(JSON.parse(JSON.stringify(result))).toStrictEqual(result);
+
+      const losses = result.events.flatMap((e) =>
+        e.kind === "stock-loss" ? [e] : [],
+      );
+      // Every kill in the attack list is the finisher of one of the stock losses.
+      expect(losses.filter((e) => e.finisher?.finish === "kill").length).toBe(
+        result.attacks!.filter((a) => a.finish === "kill").length,
+      );
+      for (const loss of losses) {
+        if (loss.startFrameIndex < replay.frames.length - 1) {
+          expect(loss.deathDirection, name).toBeDefined();
+        }
+      }
 
       const starts = result.events.map((e) => e.startFrameIndex);
       expect(starts).toEqual([...starts].sort((a, b) => a - b));
@@ -511,6 +815,7 @@ describe("analyzeMatch on the bundled replays", () => {
       "combo",
       "combo-gap",
       "edge-guard",
+      "hit-di",
       "ledge-trap",
       "neutral-hit",
       "stock-loss",
