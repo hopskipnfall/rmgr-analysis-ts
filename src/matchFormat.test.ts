@@ -51,3 +51,16 @@ it("only flags matching fighters and rules on Remix", () => {
   expect(formatFor(japanese)).toBe("Unknown");
   expect(formatFor([CharacterId.Wolf, CharacterId.YoshiJP], "J")).toBe("Remix");
 });
+
+it("claims Remix without match settings only if the header says so", () => {
+  const bare = (goodName: string) =>
+    ({
+      header: { goodName },
+      frames: [{ ports: { 0: {}, 1: {} } }],
+      matchSettings: null,
+    }) as unknown as Replay;
+  expect(replayFormat(bare(GoodName.SuperSmashBros_J))).toBe("J");
+  expect(replayFormat(bare(GoodName.SuperSmashBros_U))).toBe("U");
+  expect(replayFormat(bare(GoodName.SmashRemix2_0_1))).toBe("Remix");
+  expect(replayFormat(bare("Some other game"))).toBe("Unknown");
+});
