@@ -2191,6 +2191,7 @@ const SAMUS = {
   TVEL_BASE: 42.0,
   AIR_ACCEL: 0.03,
   AIR_SPEED_MAX_X: 28.0,
+  AIR_FRICTION: 0.3,
   CLIFFCATCH_X: 440.0,
   CLIFFCATCH_Y: 550.0,
   SCREWATTACK_VEL_Y_BASE: 62.0,
@@ -2264,15 +2265,18 @@ function samusSimulateScrewAttack(
       }
     }
   }
+  const cap = SAMUS.AIR_SPEED_MAX_X * SAMUS.FALLSPECIAL_DRIFT;
+  vx = clampMagnitude(vx, cap);
   for (let i = 0; i < MAX_HELPLESS_FRAMES; i++) {
     const prevX = x;
     const prevY = y;
     vy = applyGravity(vy, SAMUS.GRAVITY, SAMUS.TVEL_BASE);
-    vx = clampAirVelX(
+    vx = clampAirVelXStickRange(
       vx,
       targetLr * STICK_TOWARD,
-      SAMUS.AIR_ACCEL * SAMUS.FALLSPECIAL_DRIFT,
-      SAMUS.TVEL_BASE,
+      SAMUS.AIR_ACCEL,
+      cap,
+      SAMUS.AIR_FRICTION,
     );
     x += vx;
     y += vy;

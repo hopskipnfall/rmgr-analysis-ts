@@ -1774,3 +1774,14 @@ describe("Dream Land underside ECB collision across characters", () => {
     );
   });
 });
+
+describe("helpless (FallSpecial) air drift", () => {
+  const FALL_STATE = 0x1a;
+
+  it("Samus: drifts at air_speed_max_x * 0.66 with full air_accel", () => {
+    expect(classify(0x03, -5460, 1557, 0, -10, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x03, -5440, 466, -5, 0, 0, FALL_STATE, 1)).toBe("dead");
+  });
+});
