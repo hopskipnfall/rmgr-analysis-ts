@@ -9,7 +9,7 @@ import {
   type Replay,
   type StateFrame,
 } from "@hopskipnfall/rmgr";
-import { improveComboMeter } from "./comboMeter.js";
+import { correctReplay } from "./correctReplay.js";
 import { isHitstunState } from "./edgeGuard.js";
 import {
   computeClassifiedSituations,
@@ -348,7 +348,7 @@ export function computeComboEscapeGaps(
   input: Replay,
   maxGapFrames: number = COMBO_GAP_MAX_FRAMES,
 ): ComboEscapeGap[] {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const combos = computeCombos(replay, 1);
   const sorted = [...combos].sort((a, b) => a.startFrame - b.startFrame);
   const joined: Combo[] = [];
@@ -477,7 +477,7 @@ export function computeRollEscapeGaps(
     maxGapFrames,
   ),
 ): ComboEscapeGap[] {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return [];
   const [portA, portB] = seated as [PortIndex, PortIndex];
@@ -597,7 +597,7 @@ type ComboStart = Pick<
  * Combos that didn't kill are extra entries (comboIndex 0) that never affect the kills.
  */
 function scanCombos(input: Replay, minHits: number): Combo[] {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return [];
 
@@ -964,7 +964,7 @@ export function countAttacks(
   startFrameIndex: number,
   endFrameIndex: number,
 ): number {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const first = Math.max(0, startFrameIndex);
   const last = Math.min(replay.frames.length - 1, endFrameIndex);
   let attacks = 0;

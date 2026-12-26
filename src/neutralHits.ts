@@ -19,7 +19,7 @@ import {
   type StateFrame,
 } from "@hopskipnfall/rmgr";
 import { buildRecoveryMap, buildLedgeMap } from "./ledgeTrap.js";
-import { improveComboMeter } from "./comboMeter.js";
+import { correctReplay } from "./correctReplay.js";
 import { isHitstunState } from "./edgeGuard.js";
 import { computeRecoveryVerdictSpans } from "./recoveryVerdicts.js";
 import {
@@ -1299,7 +1299,7 @@ export function classifyNeutralOpening(
   victimPort: PortIndex,
   attackerPort: PortIndex,
 ): NeutralOpeningClassification {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const goodName = replay.header?.goodName;
   const victimPrevPost =
     replay.frames[hitFrameIndex - 1]?.ports[victimPort]?.state;

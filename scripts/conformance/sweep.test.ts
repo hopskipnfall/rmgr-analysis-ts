@@ -14,7 +14,12 @@ import { SUPPORTED_CHARACTERS } from "../../src/recoveryHeuristics.js";
 import { fixtureName, fixturePaths, OUT, recorded } from "./record.js";
 
 /** Not detectors, or in `analyses/` already. */
-const SKIP = new Set(["analyzeMatch", "improveComboMeter", "readReplay"]);
+const SKIP = new Set([
+  "analyzeMatch",
+  "improveComboMeter",
+  "correctReplay",
+  "readReplay",
+]);
 
 const load = async (path: string): Promise<Replay> =>
   parseReplay(new Uint8Array(readFileSync(path)));

@@ -14,7 +14,8 @@ import { computeAngelInvincibilityEvents } from "./angelInvincibility.js";
 import { computeAttacks } from "./attackLog.js";
 import { computeJigglypuffFThrowEvents } from "./characterMeta.js";
 import { computeClassifiedSituations } from "./classifiedSituations.js";
-import { improveComboMeter, readReplay } from "./comboMeter.js";
+import { improveComboMeter } from "./comboMeter.js";
+import { readReplay } from "./correctReplay.js";
 import {
   computeComboEscapeGaps,
   computeCombos,

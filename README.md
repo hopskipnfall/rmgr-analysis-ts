@@ -33,6 +33,11 @@ through grabs and tech chases and the original game does not, so the library rec
 Remix way for every game. `readReplay` also puts that count in the frames, for showing a combo
 meter.
 
+Replays from before `smash64` `familyVersion` 7 do not say who holds Link's bomb, and record a held
+one at an offset from the hand, not at a place on the stage. The library works out the holder and
+sets `holderPort`, so draw held items with `getHeldItemPlacement`. `readReplay` does this; after
+`parseReplay`, call `assignItemHolders` before drawing.
+
 The library is meant to make every decision about the game, so that apps need not. If an app has to
 know what an action state means or where the stage ends to get an answer, that answer belongs here.
 

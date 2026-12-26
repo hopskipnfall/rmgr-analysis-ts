@@ -1,5 +1,4 @@
 import {
-  parseReplay,
   type Frame,
   type PortIndex,
   type Replay,
@@ -163,6 +162,11 @@ export function improveComboMeter(replay: Replay): Replay {
   return result;
 }
 
+/** For a change to a converted replay that leaves its combo counts alone. */
+export function keepImprovedComboMeter(from: Replay, to: Replay): void {
+  if (improved.get(from) === from) improved.set(to, to);
+}
+
 function countCombos(replay: Replay): Replay {
   // Without a header there is no telling which game counted.
   if (!replay.header || hasImprovedComboMeter(replay)) return replay;
@@ -207,9 +211,4 @@ function countCombos(replay: Replay): Replay {
   });
 
   return changed ? { ...replay, frames } : replay;
-}
-
-/** Parses a replay for viewing or analysis, with the improved combo meter for every game. */
-export async function readReplay(bytes: Uint8Array): Promise<Replay> {
-  return improveComboMeter(await parseReplay(bytes));
 }

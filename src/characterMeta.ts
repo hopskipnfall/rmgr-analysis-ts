@@ -10,7 +10,7 @@ import {
   type PortIndex,
   type Replay,
 } from "@hopskipnfall/rmgr";
-import { improveComboMeter } from "./comboMeter.js";
+import { correctReplay } from "./correctReplay.js";
 
 export function hasCharacterMeta(
   characterId: number,
@@ -58,7 +58,7 @@ export const FTHROW_GRACE_WINDOW_FRAMES = 30;
 export function computeJigglypuffFThrowEvents(
   input: Replay,
 ): JigglypuffFThrowEvent[] {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const events: JigglypuffFThrowEvent[] = [];
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return events;

@@ -10,6 +10,7 @@ import {
 import { characterSize } from "./characterSizes.js";
 import { isCrouchState } from "./actionStates.js";
 import { LinkSpecialType } from "./characterSpecials.js";
+import { assignItemHolders } from "./itemHolders.js";
 
 /**
  * Where a held item sits: the holder's hand in world coordinates (Y up),
@@ -108,15 +109,32 @@ export function getItemWorldPosition(
   return placement ? { x: placement.x, y: placement.y } : null;
 }
 
+/** Whether each replay seen has a held item. */
+const holdsItems = new WeakMap<Replay, boolean>();
+
+function hasHeldItem(replay: Replay): boolean {
+  let held = holdsItems.get(replay);
+  if (held === undefined) {
+    // Tests pass objects with no frames.
+    held =
+      replay.frames !== undefined &&
+      assignItemHolders(replay).frames.some((f) => f.items?.some(isItemHeld));
+    holdsItems.set(replay, held);
+  }
+  return held;
+}
+
 /**
  * Whether the character renderer should draw its own approximation of a held
- * item (Link's pulled bomb). On v7+ files the recorded held item is drawn
- * instead, so the approximation is suppressed to avoid a double bomb.
+ * item (Link's pulled bomb). It is suppressed when the replay has the real one,
+ * recorded (v7+ files) or recovered by `assignItemHolders`, to avoid a double
+ * bomb.
  */
 export function shouldDrawSyntheticHeldItem(
   replay: Replay | null | undefined,
 ): boolean {
-  return !replay?.hasItemHolderData;
+  if (!replay) return true;
+  return !replay.hasItemHolderData && !hasHeldItem(replay);
 }
 
 /** Whether to draw Link's synthetic special for this state on this replay. */
