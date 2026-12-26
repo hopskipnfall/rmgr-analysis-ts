@@ -5,6 +5,7 @@ import {
   isItemHeld,
   type Replay,
 } from "@hopskipnfall/rmgr";
+import { correctReplay } from "./correctReplay.js";
 import { getItemWorldPosition } from "./heldItems.js";
 import { stageBlastZone, DREAM_LAND_BLAST_ZONE } from "./stageGeometry.js";
 
@@ -56,7 +57,8 @@ export function isBombObject(linkId: number, kind: number): boolean {
  * disappears between consecutive frames within stage bounds, an explosion event
  * is recorded at its last known coordinates.
  */
-export function extractBombExplosions(replay: Replay): BombExplosionEvent[] {
+export function extractBombExplosions(input: Replay): BombExplosionEvent[] {
+  const replay = correctReplay(input);
   const explosions: BombExplosionEvent[] = [];
   const activeBombs = new Map<
     number,

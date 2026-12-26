@@ -7,6 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { parseReplay } from "@hopskipnfall/rmgr";
+import { assignItemHolders } from "../../src/itemHolders.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 export const OUT = process.env.CONFORMANCE_OUT ?? join(ROOT, "conformance");
@@ -44,7 +45,10 @@ const fixtureByHash = new Map<string, string>();
 const encodedReplays = new WeakMap<object, string>();
 for (const path of fixturePaths()) {
   const replay = await parseReplay(new Uint8Array(readFileSync(path)));
-  fixtureByHash.set(hash(encode(replay)!), fixtureName(path));
+  // Ports assign item holders themselves, so either form stands for the file.
+  for (const form of [replay, assignItemHolders(replay)]) {
+    fixtureByHash.set(hash(encode(form)!), fixtureName(path));
+  }
 }
 
 /** Per function and test file. Some helpers are called in search loops. */

@@ -1,6 +1,8 @@
 /** The library's main entry point: whole matches, many matches, and where fighters are. */
 export { ANALYSIS_VERSION } from "./analysisVersion.js";
-export { improveComboMeter, readReplay } from "./comboMeter.js";
+export { improveComboMeter } from "./comboMeter.js";
+export { assignItemHolders } from "./itemHolders.js";
+export { readReplay } from "./correctReplay.js";
 export {
   UnsupportedReason,
   AnalysisPart,

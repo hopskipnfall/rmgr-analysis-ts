@@ -4,7 +4,7 @@ import {
   type PortIndex,
   type Replay,
 } from "@hopskipnfall/rmgr";
-import { improveComboMeter } from "./comboMeter.js";
+import { correctReplay } from "./correctReplay.js";
 
 /** Duration of spawn invulnerability after dropping off the revival platform (120f = 2.0s). */
 export const POST_DROP_INVULNERABILITY_FRAMES = 120;
@@ -57,7 +57,7 @@ export interface AngelInvincibilityStats {
 export function computeAngelInvincibilityEvents(
   input: Replay,
 ): AngelInvincibilityEvent[] {
-  const replay = improveComboMeter(input);
+  const replay = correctReplay(input);
   const events: AngelInvincibilityEvent[] = [];
   const seated = getSeatedPorts(replay);
   if (seated.length !== 2) return events;

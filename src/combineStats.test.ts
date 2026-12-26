@@ -8,7 +8,7 @@ import {
   mergeStats,
   type GameToCombine,
 } from "./combineStats.js";
-import { readReplay } from "./comboMeter.js";
+import { readReplay } from "./correctReplay.js";
 import { createEmptyCounters, type RawCounters } from "./gameStats.js";
 import { describeMatch, type MatchDetails } from "./matchDetails.js";
 import { NeutralOpeningReason } from "./neutralHits.js";

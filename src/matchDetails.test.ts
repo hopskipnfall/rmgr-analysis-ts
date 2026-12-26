@@ -7,7 +7,7 @@ import {
   type SlotType,
 } from "@hopskipnfall/rmgr";
 import { describe, expect, it } from "vitest";
-import { readReplay } from "./comboMeter.js";
+import { readReplay } from "./correctReplay.js";
 import { describeMatch } from "./matchDetails.js";
 
 interface Seat {

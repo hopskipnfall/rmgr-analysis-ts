@@ -6,6 +6,7 @@ import * as actionStates from "../../src/actionStates.js";
 import * as attacks from "../../src/attacks.js";
 import * as specials from "../../src/characterSpecials.js";
 import * as heldItems from "../../src/heldItems.js";
+import { assignItemHolders } from "../../src/itemHolders.js";
 import { computeLedgeGrabCandidates } from "../../src/ledgeGrab.js";
 import * as moves from "../../src/neutralMoves.js";
 import { fixtureName, fixturePaths, table } from "./record.js";
@@ -142,5 +143,20 @@ it("frames", async () => {
         }
       }
     }
+  }
+});
+
+it("item holders", async () => {
+  for (const path of fixturePaths()) {
+    const replay = await parseReplay(new Uint8Array(readFileSync(path)));
+    const assigned = assignItemHolders(replay);
+    if (assigned === replay) continue;
+    table(
+      "itemHolders",
+      `assignItemHolders@${fixtureName(path)}`,
+      [-1],
+      replay.frames.length,
+      (n) => assigned.frames[n]!.items?.map((item) => item.holderPort ?? null),
+    );
   }
 });
