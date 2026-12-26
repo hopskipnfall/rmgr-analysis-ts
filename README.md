@@ -154,6 +154,9 @@ An opening out of neutral, and how the exchange went.
 
 It also carries the rest of what is known about the opening; see `NeutralHitEvent`.
 
+An `outcome` of `"ko"` means a stock was lost. `winnerPort` is the survivor, and `convertedToKill`
+is true only if that is the attacker.
+
 ### combo
 
 A true combo: the combo meter never reset. Single hits are included, so filter on `hitCount` or
@@ -409,11 +412,12 @@ are not to be tuned here.
 
 A recording stops the moment the last stock is lost, before the stock count shows it. The match
 result says who lost it. That settles everything still going on: the stock gets its `stock-loss`
-event on the last frame, a combo that took it is a kill, and an edge guard or ledge trap goes to
-the player who survived.
+event on the last frame, a combo that took it is a kill, and a ledge trap goes to the player who
+survived. An edge guard is a failed recovery if the recovering player lost. If the edge guarder
+lost, it is a successful recovery only if the recovering player had already landed.
 
-If the match ended some other way in the middle of an edge guard or ledge trap, such as on time,
-its `outcome` is `"unresolved"` and `stats` leaves it out.
+Otherwise an edge guard or ledge trap the match ended in the middle of, such as on time, has the
+`outcome` `"unresolved"`, and `stats` leaves it out.
 
 ## What is supported
 

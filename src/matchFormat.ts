@@ -59,6 +59,12 @@ export function formatFor(
       : "Other";
 }
 export function replayFormat(r: Replay) {
+  // Without match settings the fighters are unknown, so only the game itself can say.
+  if (!r.matchSettings) {
+    return (
+      romRegion(r) ?? (/remix/i.test(r.header.goodName) ? "Remix" : "Unknown")
+    );
+  }
   const rules = recordedRules(r);
   return formatFor(
     getSeatedPorts(r).map((p) => r.matchSettings?.characterId[p] ?? -1),

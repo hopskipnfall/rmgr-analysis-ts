@@ -4651,3 +4651,55 @@ describe("classifyNeutralOpening", () => {
     expect(rLongAirFall.reason).toBe("air-hit");
   });
 });
+
+describe("an opening whose attacker loses the stock", () => {
+  const p0 = 0 as PortIndex;
+  const p1 = 1 as PortIndex;
+
+  /** Port 0 opens up port 1 on frame 10. `attackerStocks` is port 0's count on each frame. */
+  function replayWhereAttackerDies(
+    attackerStocks: (f: number) => number,
+    matchResult?: { placements: number[] },
+  ): Replay {
+    const frames = Array.from({ length: 40 }, (_, f) => {
+      const hit = f >= 10;
+      const port = (p: PortIndex) => ({
+        state: {
+          characterId: p,
+          actionStateId: p === p1 && hit ? 0x028 : 0x00a,
+          positionX: p === p0 ? 1000 : 1200,
+          positionY: 0,
+          damagePercent: p === p1 && hit ? 20 : 0,
+          stocksRemaining: p === p0 ? attackerStocks(f) : 3,
+          hitstunCounter: p === p1 && hit ? 10 : 0,
+          comboHitCount: p === p1 && hit ? 1 : 0,
+          facingDirection: p === p0 ? 1 : -1,
+        },
+      });
+      return { frame: f, ports: { [p0]: port(p0), [p1]: port(p1) } };
+    });
+    return {
+      matchSettings: { stageId: DREAM_LAND_STAGE_ID },
+      frames,
+      matchResult,
+    } as unknown as Replay;
+  }
+
+  function expectUnconverted(replay: Replay) {
+    const [event] = computeNeutralHitEvents(replay);
+    expect(event?.attackerPort).toBe(p0);
+    expect(event?.outcome).toBe("ko");
+    expect(event?.winnerPort).toBe(p1);
+    expect(event?.convertedToKill).toBe(false);
+  }
+
+  it("is a KO that the attacker did not convert", () => {
+    expectUnconverted(replayWhereAttackerDies((f) => (f < 30 ? 3 : 2)));
+  });
+
+  it("is the same when the recording stops before showing the last stock", () => {
+    expectUnconverted(
+      replayWhereAttackerDies(() => 0, { placements: [-1, 3, -1, -1] }),
+    );
+  });
+});

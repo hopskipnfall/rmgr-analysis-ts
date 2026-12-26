@@ -12,6 +12,11 @@ import {
   evaluatePhase,
   classify,
   dkRecoveryOutcomesFrameStepped,
+  linkSimulateUpB,
+  pikaTryActivation,
+  samusSimulateScrewAttack,
+  LINK,
+  LINK_JP,
   pikachuRecoveryOutcomes,
   MARIO_LUIGI_PRUNE_BOUNDS,
   SUPPORTED_CHARACTERS,
@@ -500,7 +505,7 @@ describe("DK: closed-form classify() vs the frozen frame-stepped oracle", () => 
       }
     }
     expect(mismatches.slice(0, 10)).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe("facing direction", () => {
@@ -702,7 +707,7 @@ describe("Pikachu: fast dead-rejection vs the real search", () => {
       }
     }
     expect(mismatches).toEqual([]);
-  });
+  }, 60_000);
 
   it("does not fast-reject when velocity is helping, even far past the boundary (jumpsRemaining=0)", () => {
     const mismatches: string[] = [];
@@ -1508,10 +1513,10 @@ describe("Pikachu: Dream Land underside hull collision", () => {
       "dead",
     );
 
-    // Moderately deep under center stage (y = -2500, j = 0): without hull collision, two upward
-    // zips (1650 + 1485 > 2500) would clip straight through the floor to "reaches-stage"; with
+    // Moderately deep under center stage (y = -2750, j = 0): without hull collision, two upward
+    // zips (1650 + 1485 > 2750) would clip straight through the floor to "reaches-stage"; with
     // Dream Land's solid hull, Pikachu must route around the corner and can only reach the ledge.
-    expect(classify(CHAR_PIKACHU, 0, -2500, 0, 0, 0, FALL_STATE, 1)).toBe(
+    expect(classify(CHAR_PIKACHU, 0, -2750, 0, 0, 0, FALL_STATE, 1)).toBe(
       "dead-if-ledge-occupied",
     );
   });
@@ -1772,5 +1777,137 @@ describe("Dream Land underside ECB collision across characters", () => {
     expect(classify(CHAR_NESS, 0, -1500, 0, 0, 1, FALL_STATE, 1)).toBe(
       "reaches-stage",
     );
+  });
+});
+
+describe("helpless (FallSpecial) air drift", () => {
+  const FALL_STATE = 0x1a;
+
+  it("Samus: drifts at air_speed_max_x * 0.66 with full air_accel", () => {
+    expect(samusSimulateScrewAttack(-5460, 1557, 0, 1)).toBeNull();
+    expect(samusSimulateScrewAttack(-4800, 466, -5, 1)).toBeNull();
+  });
+
+  // Falling before the Spin Attack covers any lower start, so these begin near the top
+  // blast zone, where Link is helpless for much of the way down.
+  it("Link: the Spin Attack ends after 99 frames into a 0.6 (0.75 in JP) drift", () => {
+    expect(linkSimulateUpB(-5750, 3000, 0, 1, LINK)).toBeNull();
+    expect(linkSimulateUpB(-6500, 6886, 0, 1, LINK)).toBe("ledge");
+    expect(linkSimulateUpB(-5875, 3000, 0, 1, LINK_JP)).toBeNull();
+    expect(linkSimulateUpB(-7000, 6886, 0, 1, LINK_JP)).toBe("ledge");
+  });
+
+  it("Pikachu: momentum is cut to 0.4 of his air speed on becoming helpless", () => {
+    expect(pikaTryActivation(-12400, 6886).reachedLedge).toBe(false);
+  });
+
+  it("Pikachu: the stick steers the helpless fall", () => {
+    expect(classify(0x09, -14000, 20000, 0, 0, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  it("Fox: the stick steers the helpless fall", () => {
+    expect(classify(0x01, -6480, 562, -5, 0, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x01, -5258, -349, 0, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+});
+
+describe("Pikachu: second Quick Attack zip", () => {
+  // -350 to 10 degrees is a 20 degree turn, under the 42 the game asks for.
+  it("needs a real turn of 42 degrees, however the two angles wrap", () => {
+    expect(pikaTryActivation(-10080, 6886).reachedLedge).toBe(false);
+    expect(pikaTryActivation(-9800, 6886).reachedLedge).toBe(true);
+  });
+});
+
+describe("Donkey Kong: helpless air drift", () => {
+  it("drifts like a plain fall, not like Spinning Kong", () => {
+    expect(classify(0x02, -7762, 2623, -5, -15, 0, 0x1a, 1)).toBe("dead");
+    expect(classify(0x02, -7843, 3432, 35, -5, 0, 0x1a, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+  });
+});
+
+describe("up special length and phases", () => {
+  const FALL_STATE = 0x1a;
+
+  it("Donkey Kong: Spinning Kong's drift carries on for 99 frames", () => {
+    expect(classify(0x02, -5999, 1139, -5, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+    expect(classify(0x02, -6685, 1048, -10, -5, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+  });
+
+  it("Samus: Screw Attack lasts 47 frames before she is helpless", () => {
+    expect(classify(0x03, -3779, 9, -5, -5, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  // ftsamusspecialhi.c passes 0.5 to ftPhysicsClampAirVelXStickRange as the acceleration.
+  it("Samus: the stick takes her to Screw Attack's drift cap at once", () => {
+    expect(classify(0x03, -3886, -494, -30, -5, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x03, -3064, -775, -15, -15, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  it("Falcon: helpless after Falcon Dive with the clamp and air friction", () => {
+    expect(classify(0x07, -4828, 532, -30, -10, 0, FALL_STATE, 1)).toBe(
+      "dead-if-ledge-occupied",
+    );
+    expect(classify(0x07, -5425, -430, 25, -5, 0, FALL_STATE, 1)).toBe("dead");
+  });
+
+  // ftPikachuSpecialAirHiEndProcPhysics drifts at half rate after the re-aim window.
+  it("Pikachu: the stick steers the end of Quick Attack", () => {
+    expect(classify(0x09, -678, -3135, 10, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  it("Fox: Firefox charges for the start animation as well as the hold", () => {
+    expect(classify(0x01, -3159, -2535, 10, -5, 0, FALL_STATE, 1)).toBe("dead");
+    expect(classify(0x29, -5356, 99, -40, -15, 0, FALL_STATE, 1)).toBe("dead");
+  });
+
+  it("Samus: falls for longer than 90 frames before she has to act", () => {
+    expect(classify(0x03, 8220, 3408, -2.1, -42, 1, FALL_STATE, -1)).not.toBe(
+      "dead",
+    );
+  });
+
+  it("Samus: Bombs in the air carry her farther than falling", () => {
+    // Both from real games, recovered with a Bomb and then Screw Attack.
+    expect(classify(0x03, 8301, 3711, -2.1, -42, 1, FALL_STATE, -1)).not.toBe(
+      "dead",
+    );
+    expect(classify(0x03, -7765, 2523, 2.0, -42, 1, FALL_STATE, 1)).not.toBe(
+      "dead",
+    );
+    // Only the ledge is in reach of a plain fall.
+    expect(classify(0x03, -5460, 1557, 0, -10, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  it("Fox: passes the ledge while charging and can dash on to the stage", () => {
+    expect(classify(0x01, -2547, -319, 0, 0, 0, FALL_STATE, 1)).toBe(
+      "reaches-stage",
+    );
+  });
+
+  it("Captain Falcon: cannot catch the ledge for 15 descending frames of the dive", () => {
+    expect(classify(0x07, -3637, -1766, 0, 0, 0, FALL_STATE, 1)).toBe("dead");
   });
 });

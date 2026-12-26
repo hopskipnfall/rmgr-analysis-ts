@@ -145,6 +145,7 @@ export interface NeutralHitEvent {
   readonly damageTakenDuringAdvantage?: number;
   readonly convertedToEdgeGuard?: boolean;
   readonly convertedToLedgeTrap?: boolean;
+  /** The attacker took the victim's stock. False when the attacker is the one who lost a stock. */
   readonly convertedToKill?: boolean;
   readonly outcome?: NeutralInteractionOutcome;
   readonly openingEndFrameIndex?: number;
@@ -2186,7 +2187,7 @@ function findNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
           postA.damagePercent,
           postB.damagePercent,
           vic,
-          true,
+          false,
           NeutralInteractionOutcome.Ko,
         );
         active = null;
@@ -2435,7 +2436,9 @@ function findNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
     const totalDamageB = Math.max(0, postADamage - active.damageAtEntryA);
     const damageAttDealt = att === portA ? totalDamageA : totalDamageB;
     const damageVicDealt = att === portA ? totalDamageB : totalDamageA;
-    const isKO = lostLastStock(replay, vic);
+    const vicKO = lostLastStock(replay, vic);
+    // The attacker can also be the one who lost: a KO, but not a conversion.
+    const attKO = !vicKO && lostLastStock(replay, att);
 
     if (active.winnerPort === null) {
       if (damageAttDealt > damageVicDealt) {
@@ -2447,11 +2450,8 @@ function findNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
       }
     }
 
-    const outcome = isKO
-      ? "ko"
-      : active.winnerPort === att
-        ? "reset"
-        : "reversal";
+    const outcome =
+      vicKO || attKO ? "ko" : active.winnerPort === att ? "reset" : "reversal";
 
     pushFinalizedEvent(
       active,
@@ -2459,8 +2459,8 @@ function findNeutralHitEvents(replay: Replay): NeutralHitEvent[] {
       endFrameIndex,
       postADamage,
       postBDamage,
-      isKO ? att : (active.winnerPort ?? att),
-      isKO,
+      vicKO ? att : attKO ? vic : (active.winnerPort ?? att),
+      vicKO,
       outcome,
     );
   }

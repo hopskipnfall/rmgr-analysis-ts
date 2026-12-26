@@ -13,6 +13,7 @@ import {
   recoveryZoneBoundary,
   type EdgeGuardEvent,
 } from "./edgeGuard.js";
+import { findEdgeGuardSituations } from "./edgeGuardSituations.js";
 import { DREAM_LAND_STAGE_ID } from "./stageGeometry.js";
 
 function makeMockReplay(frames: Frame[]): Replay {
@@ -488,6 +489,89 @@ describe("computeEdgeGuardEvents", () => {
       yCliffBottom: -1400,
     });
     expect(recoveryZoneBoundary(undefined)).toBeNull();
+  });
+});
+
+describe("computeEdgeGuardEvents when the edge guarder is lost first", () => {
+  const RECOVERING = {
+    state: 0x39,
+    x: OFFSTAGE_X,
+    y: 1000,
+    grounded: false,
+    hitstun: 0,
+  };
+  const LANDED = { state: 0x0e, x: 1400, y: 0, grounded: true };
+  const DYING = { state: 0x00, x: -OFFSTAGE_X, y: -4000 };
+  const STOCK_GONE = { ...DYING, stocks: 2 };
+
+  /** Port 1 is recovering; port 0 dies on frame 1 and its stock count drops on frame 2. */
+  function guarderDies(...after: PortState[]): Frame[] {
+    return [
+      makeFrame(0, ONSTAGE, RECOVERING),
+      makeFrame(1, DYING, RECOVERING),
+      makeFrame(2, STOCK_GONE, RECOVERING),
+      ...after.map((p1, i) => makeFrame(3 + i, STOCK_GONE, p1)),
+    ];
+  }
+
+  function closing(events: EdgeGuardEvent[]): EdgeGuardEvent | undefined {
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      kind: "situation-entered",
+      frameIndex: 0,
+      recoveringPort: 1,
+      edgeGuardingPort: 0,
+    });
+    return events[1];
+  }
+
+  it("is a recovery-failure if the recovering player then dies", () => {
+    const frames = guarderDies({ ...RECOVERING, state: 0x00, y: -4000 });
+    const event = closing(computeEdgeGuardEvents(makeMockReplay(frames)));
+    expect(event).toMatchObject({ kind: "recovery-failure", frameIndex: 3 });
+    expect(event?.unresolved).toBeUndefined();
+  });
+
+  it("is a recovery-success if the recovering player then grabs the ledge", () => {
+    const frames = guarderDies({ ...RECOVERING, state: 0x54, x: 2375 });
+    const event = closing(computeEdgeGuardEvents(makeMockReplay(frames)));
+    expect(event).toMatchObject({ kind: "recovery-success", frameIndex: 3 });
+  });
+
+  it("is a recovery-success once the recovering player has then been back on the ground for 30 frames", () => {
+    const frames = guarderDies(...new Array<PortState>(30).fill(LANDED));
+    const event = closing(computeEdgeGuardEvents(makeMockReplay(frames)));
+    expect(event).toMatchObject({ kind: "recovery-success", frameIndex: 32 });
+  });
+
+  it("is unresolved if the guarder's last stock ends the match with the recovering player in the air", () => {
+    const replay: Replay = {
+      ...makeMockReplay(guarderDies(RECOVERING)),
+      matchResult: { placements: [-1, 1, -1, -1] },
+    };
+    const events = computeEdgeGuardEvents(replay);
+    expect(closing(events)).toMatchObject({
+      kind: "recovery-failure",
+      frameIndex: 3,
+      unresolved: true,
+    });
+    expect(computeEdgeGuardStats(events, 1 as PortIndex)).toEqual({
+      recoverySituations: 0,
+      recoverySuccesses: 0,
+    });
+    expect(
+      findEdgeGuardSituations(replay, 0 as PortIndex, 1 as PortIndex),
+    ).toEqual([]);
+  });
+
+  it("is a recovery-success if the guarder's last stock ends the match with the recovering player landed", () => {
+    const replay: Replay = {
+      ...makeMockReplay(guarderDies(LANDED)),
+      matchResult: { placements: [-1, 1, -1, -1] },
+    };
+    const event = closing(computeEdgeGuardEvents(replay));
+    expect(event).toMatchObject({ kind: "recovery-success", frameIndex: 3 });
+    expect(event?.unresolved).toBeUndefined();
   });
 });
 

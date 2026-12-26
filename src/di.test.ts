@@ -321,6 +321,18 @@ describe("calculateHitDI and extractAllHitsWithDI", () => {
     expect(hitDI?.theoreticalDisplacement?.dx).toBe(-120);
   });
 
+  it("extracts nothing from three players, where the attacker is unknown", () => {
+    const base = makeMockReplay();
+    const replay = {
+      ...base,
+      frames: base.frames.map((frame) => ({
+        ...frame,
+        ports: { ...frame.ports, 2: frame.ports[0] },
+      })),
+    } as unknown as Replay;
+    expect(extractAllHitsWithDI(replay)).toEqual([]);
+  });
+
   it("extracts all hits across replay", () => {
     const replay = makeMockReplay();
     const allHits = extractAllHitsWithDI(replay);

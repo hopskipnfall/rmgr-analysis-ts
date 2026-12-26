@@ -242,7 +242,8 @@ describe("analyzeMatch events", () => {
     const outcome = (placements: number[]) =>
       ofKind(makeReplay(knockedOff, { placements }), "edge-guard")[0]?.outcome;
     expect(outcome([1, -1, 0, 0])).toBe("recovery-failure");
-    expect(outcome([-1, 1, 0, 0])).toBe("recovery-success");
+    // The recovering player is still in the air.
+    expect(outcome([-1, 1, 0, 0])).toBe("unresolved");
   });
 
   it("reports the stock that ends the match once", () => {
