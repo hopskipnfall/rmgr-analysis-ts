@@ -74,7 +74,7 @@ describe("analyseDesync", () => {
       }),
     );
     expect(r.signals).toContain("unprovoked_death");
-    expect(r.verdict).toBe("desync");
+    expect(r.verdict).toBe("possible");
   });
 
   it("flags a low-damage death soon after the player's own respawn", () => {
@@ -86,6 +86,50 @@ describe("analyseDesync", () => {
       }),
     );
     expect(r.signals).toContain("early_redeath");
+  });
+
+  it("calls a single sign only a possible desync", () => {
+    const r = analyseDesync(
+      events({
+        dmg: hits(100, 5900),
+        deaths: [200, 1200, 2200, 3200].map((f, i) => ({
+          f,
+          p: i % 2,
+          pct: 5,
+          opp: 20,
+        })),
+      }),
+    );
+    expect(r.signals).toEqual(["low_death_share"]);
+    expect(r.verdict).toBe("possible");
+    expect(r.firstFire).toBe(200);
+  });
+
+  it("counts unprovoked_death and double_death as one sign", () => {
+    const r = analyseDesync(
+      events({
+        dmg: hits(100, 2000),
+        deaths: [
+          { f: 2400, p: 0, pct: 60, opp: 5 },
+          { f: 2500, p: 1, pct: 60, opp: 5 },
+        ],
+      }),
+    );
+    expect(r.signals).toEqual(["unprovoked_death", "double_death"]);
+    expect(r.verdict).toBe("possible");
+    expect(r.firstFire).not.toBeNull();
+  });
+
+  it("calls two distinct signs a desync", () => {
+    const r = analyseDesync(
+      events({
+        n: 2500,
+        dmg: hits(100, 2000),
+        deaths: [{ f: 2400, p: 0, pct: 3, opp: 5 }],
+      }),
+    );
+    expect(r.signals).toEqual(["low_damage_death", "unprovoked_death"]);
+    expect(r.verdict).toBe("desync");
   });
 
   it("flags both players dying close together with no hit between", () => {
@@ -115,7 +159,7 @@ describe("analyseDesync", () => {
     expect(noAttack.verdict).toBe("good");
   });
 
-  it("treats a long quiet end with a low-percent death as a desync", () => {
+  it("treats a long quiet end with a low-percent death as a possible desync", () => {
     const r = analyseDesync(
       events({
         n: 9000,
@@ -123,8 +167,8 @@ describe("analyseDesync", () => {
         deaths: [{ f: 5000, p: 0, pct: 30, opp: 20 }],
       }),
     );
-    expect(r.signals).toContain("long_quiet_end");
-    expect(r.verdict).toBe("desync");
+    expect(r.signals).toEqual(["long_quiet_end"]);
+    expect(r.verdict).toBe("possible");
   });
 
   it("flags a match-wide majority of low-damage deaths", () => {

@@ -94,7 +94,7 @@ export {
 } from "./aerialLandings.js";
 export { DeathDirection } from "./actionStates.js";
 export { SituationCategory } from "./classifiedSituations.js";
-export { DesyncSignal } from "./desyncHeuristic.js";
+export { DesyncSignal, type DesyncVerdict } from "./desyncHeuristic.js";
 export { DICardinalDirection, DIRelativeDirection } from "./di.js";
 export { type AdvantageSpan } from "./matchTimeline.js";
 export { MicroStatId, type MicroStatCounts } from "./microStats.js";

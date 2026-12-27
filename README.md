@@ -409,9 +409,11 @@ trading hits, die at low percent or with nobody to cause it, and so on.
 }
 ```
 
-`verdict` is `"good"` or `"desync"`. The suspect stretch runs from `regionStart` to the end. It is
-a warning, not proof. The constants in `desyncHeuristic.ts` come from a frozen, scored version and
-are not to be tuned here.
+`verdict` is `"good"` when there are no signs, `"possible"` when there is one and `"desync"` when
+there are two or more (`unprovoked_death` and `double_death` together count as one). One sign alone
+is usually just odd play, such as a missed edge guard. The suspect stretch runs from `regionStart`
+to the end. It is a warning, not proof. The constants in `desyncHeuristic.ts` come from a frozen,
+scored version and are not to be tuned here.
 
 ## How a match ends
 
