@@ -26,6 +26,11 @@ import { stageLedges } from "./stageGeometry.js";
  * desync never re-syncs): take the last alive window; the suspect region
  * starts at the last hit inside it. Signals are then evaluated on that region.
  *
+ * Verdict: "good" if no signal fired, "desync" if {@link SIGNS_FOR_DESYNC} or
+ * more signs did, "possible" otherwise. `unprovoked_death` and `double_death`
+ * count as one sign, since they are often the same moment: both players dying
+ * close together.
+ *
  * Only validated for vanilla Smash 64 1v1 matches of >= MIN_FRAMES frames
  * ({@link assessDesync} returns `applicable: false` elsewhere).
  */
@@ -43,6 +48,8 @@ const SHARE_MIN_DEATHS = 4;
 const SHARE_LOW = 0.75;
 const REDEATH_FRAMES = 300;
 const DOUBLE_DEATH_FRAMES = 300;
+/** Fewer signs than this, but at least one, is only a "possible" desync. */
+const SIGNS_FOR_DESYNC = 2;
 
 /** Matches shorter than this (30 s) were not validated; no verdict is given. */
 export const DESYNC_MIN_FRAMES = 1800;
@@ -87,6 +94,14 @@ const IN_VERDICT: ReadonlySet<DesyncSignal> = new Set([
   DesyncSignal.LongQuietEnd,
 ]);
 
+/** Signals that are counted as the same sign as another. */
+const SAME_SIGN: Partial<Record<DesyncSignal, DesyncSignal>> = {
+  [DesyncSignal.DoubleDeath]: DesyncSignal.UnprovokedDeath,
+};
+
+/** `good`: no signs. `possible`: one sign. `desync`: two or more. */
+export type DesyncVerdict = "good" | "possible" | "desync";
+
 /** Per-match events the heuristic works on (the Python `EVENTS.json` shape). */
 export interface DesyncEvents {
   /** Frame count. */
@@ -107,7 +122,7 @@ export interface DesyncEvents {
 }
 
 export interface DesyncAnalysis {
-  verdict: "good" | "desync";
+  verdict: DesyncVerdict;
   /** First frame of the suspect region (last hit of the last alive window). */
   regionStart: number;
   /** First frame at which a signal fired inside the region (null if good). */
@@ -262,8 +277,9 @@ export function analyseDesync(m: DesyncEvents): DesyncAnalysis {
   if (signals.length === 0) {
     return { verdict: "good", regionStart: rs, firstFire: null, signals: [] };
   }
+  const signs = new Set(signals.map((s) => SAME_SIGN[s] ?? s)).size;
   return {
-    verdict: "desync",
+    verdict: signs >= SIGNS_FOR_DESYNC ? "desync" : "possible",
     regionStart: rs,
     firstFire: first ?? rs,
     signals,
@@ -367,7 +383,7 @@ export type DesyncAssessment =
   | { applicable: false }
   | {
       applicable: true;
-      verdict: "good" | "desync";
+      verdict: DesyncVerdict;
       /** Suspect region start (frame index); the region runs to the match end. */
       regionStart: number;
       /** First frame at which a signal fired. */

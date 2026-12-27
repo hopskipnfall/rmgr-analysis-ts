@@ -145,6 +145,7 @@ export {
   canAssessDesync,
   assessDesync,
   type DesyncAssessment,
+  type DesyncVerdict,
 } from "./desyncHeuristic.js";
 export {
   DI_DEADZONE_STICK,
